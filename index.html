@@ -115,6 +115,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
 
 <div class="topbar">
     <span class="tb-status" id="tb-status">☁️ the cloud holds everything — draft + register</span>
+    <button class="tb-clear" id="cloud-pin-btn" onclick="askCloudPin()">🔑 Cloud PIN</button>
     <button class="tb-clear" id="clear-all-btn" onclick="clearAllData()">🗑 Clear all data</button>
 </div>
 
@@ -1246,7 +1247,33 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
     // ---------- Cloud register (our Firebase · own path · never the soap-log doc) ----------
     const CLOUD_PATH = 'lab/incoming-pm-865b658190c198039dc1e173.json';
     const CLOUD_URL = 'https://soap-lab-shift-sync-default-rtdb.europe-west1.firebasedatabase.app/' + CLOUD_PATH;
-    const PIN = '2780';
+    const PIN_KEY = 'ipm-cloud-pin';
+    function cloudPin() { try { return localStorage.getItem(PIN_KEY) || ''; } catch (e) { return ''; } }
+    function saveCloudPin(v) { try { if (v) localStorage.setItem(PIN_KEY, v); else localStorage.removeItem(PIN_KEY); } catch (e) {} }
+    /* the PIN lives on this device only; nothing about it is written in the page */
+    async function askCloudPin() {
+        const cur = cloudPin();
+        const v = prompt(cur ? 'Enter the NEW cloud PIN for this app:' : 'Enter the cloud PIN for this app:');
+        if (v === null) return;
+        const np = v.trim();
+        if (!np) { cloudStatus('The PIN cannot be empty.'); return; }
+        if (!cur || cur === np) { saveCloudPin(np); cloudStatus('PIN saved on this device.'); return; }
+        cloudStatus('Changing the PIN: re-encrypting the cloud copy...');
+        try {
+            const got = await cloudRead(cur);
+            const rows = mergeRows(got.plain.rows || [], cloudRows);
+            const doc = { v: 2, updatedAt: Date.now(), device: deviceId(), rows: rows,
+                          state: got.plain.state || serializeState(), traders: got.plain.traders || traders() };
+            saveCloudPin(np);
+            await cloudWrite(doc, got.body.salt);
+            cloudRows = rows; saveCloudRows(); renderCloudRows();
+            cloudStatus('PIN changed - the cloud copy is re-encrypted.');
+        } catch (e) {
+            saveCloudPin(cur);
+            cloudStatus('Could not change the PIN: ' + (e && e.message ? e.message : e) + ' - nothing was changed.');
+        }
+    }
+    window.askCloudPin = askCloudPin;
     const SALT_KEY = 'ipm-cloud-salt', ROWS_KEY = 'ipm-cloud-rows', STATE_KEY = 'ipm-state';
     let dirty = false, saveTimer = null;
 
@@ -1311,8 +1338,10 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
     const b64 = b => btoa(String.fromCharCode.apply(null, new Uint8Array(b)));
     const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
-    async function cloudKey(saltB64) {
-        const km = await crypto.subtle.importKey('raw', new TextEncoder().encode(PIN), 'PBKDF2', false, ['deriveKey']);
+    async function cloudKey(saltB64, pinOverride) {
+        const p = pinOverride || cloudPin();
+        if (!p) throw new Error('no cloud PIN on this device');
+        const km = await crypto.subtle.importKey('raw', new TextEncoder().encode(p), 'PBKDF2', false, ['deriveKey']);
         return crypto.subtle.deriveKey(
             { name: 'PBKDF2', salt: unb64(saltB64), iterations: 120000, hash: 'SHA-256' },
             km, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
@@ -1326,16 +1355,18 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         }
         return s;
     }
-    async function cloudRead() {
+    async function cloudRead(pinOverride) {
+        if (!pinOverride && !cloudPin()) throw new Error('no cloud PIN on this device');
         const r = await fetch(CLOUD_URL + '?cb=' + Date.now(), { cache: 'no-store' });
         if (!r.ok) throw new Error('HTTP ' + r.status + ' reading the cloud');
         const body = await r.json();
         if (!body || body.enc !== 'aesgcm') throw new Error('the cloud document is not encrypted');
-        const k = await cloudKey(body.salt);
+        const k = await cloudKey(body.salt, pinOverride);
         const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(body.iv) }, k, unb64(body.ct));
         return { body, plain: JSON.parse(new TextDecoder().decode(pt)) };
     }
     async function cloudWrite(plain, saltB64) {
+        if (!cloudPin()) throw new Error('no cloud PIN on this device');
         const k = await cloudKey(saltB64);
         const iv = crypto.getRandomValues(new Uint8Array(12));
         const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(JSON.stringify(plain)));
@@ -1412,6 +1443,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
     }
 
     async function cloudPullNow() {
+        if (!cloudPin()) { cloudStatus('🔑 No cloud PIN on this device - tap "Cloud PIN" to set it'); return; }
         const { plain } = await cloudRead();
         const before = cloudRows.length;
         cloudRows = mergeRows(cloudRows, plain.rows || []);
@@ -1438,6 +1470,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         return before;
     }
     async function cloudPushNow() {
+        if (!cloudPin()) { cloudStatus('🔑 No cloud PIN on this device - tap "Cloud PIN" to set it'); return; }
         const rows = mergeRows(cloudRows, currentRows());
         cloudRows = rows;
         saveCloudRows();
@@ -1469,6 +1502,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         return id;
     }
     async function cloudSyncNow() {
+        if (!cloudPin()) { cloudStatus('🔑 No cloud PIN on this device - tap "Cloud PIN" to set it'); return; }
         cloudStatus('⟳ Syncing…');
         if (dirty) { await cloudPushNow(); return; }     /* local has fresh edits → keep them */
         await cloudPullNow();
