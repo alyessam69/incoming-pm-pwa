@@ -115,7 +115,6 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
 
 <div class="topbar">
     <span class="tb-status" id="tb-status">☁️ the cloud holds everything — draft + register</span>
-    <button class="tb-clear" id="cloud-code-btn" onclick="askCloudPath()">☁️ Cloud code</button>
     <button class="tb-clear" id="cloud-pin-btn" onclick="askCloudPin()">🔑 Cloud PIN</button>
     <button class="tb-clear" id="clear-all-btn" onclick="clearAllData()">🗑 Clear all data</button>
 </div>
@@ -1247,9 +1246,25 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
 
     // ---------- Cloud register (our Firebase · own path · never the soap-log doc) ----------
     const CLOUD_BASE = 'https://soap-lab-shift-sync-default-rtdb.europe-west1.firebasedatabase.app/';
-    const PATH_KEY = 'ipm-cloud-path';
+
+    /* ---- one code for every app on this origin ----
+       The soap app is the only place it is pasted. Everything else reads this key. */
+    function instinctSharedCodes(){
+      var out={};
+      try{
+        var raw=(localStorage.getItem('instinct_sync_all')||'').trim();
+        if(!raw)return out;
+        if(raw.charAt(0)==='{'){try{var o=JSON.parse(raw);Object.keys(o).forEach(function(k){if(typeof o[k]==='string'&&o[k].trim())out[String(k).trim().toLowerCase()]=o[k].trim();});}catch(e){}}
+        else raw.split(/[\n|,]+/).forEach(function(part){
+          var i=part.indexOf('=');
+          if(i>0)out[part.slice(0,i).trim().toLowerCase()]=part.slice(i+1).trim();
+        });
+      }catch(e){}
+      return out;
+    }
+        const PATH_KEY = 'ipm-cloud-path';
     /* the cloud address is pasted once on this device; it is never written in the page */
-    function cloudPath() { try { return (localStorage.getItem(PATH_KEY) || '').trim(); } catch (e) { return ''; } }
+    function cloudPath() { var s=instinctSharedCodes().incoming; if(s) return s; try { return (localStorage.getItem(PATH_KEY) || '').trim(); } catch (e) { return ''; } }
     function saveCloudPath(v) { try { if (v) localStorage.setItem(PATH_KEY, v); else localStorage.removeItem(PATH_KEY); } catch (e) {} }
     function cloudUrl() {
         const p = cloudPath();
@@ -1463,7 +1478,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
     }
 
     async function cloudPullNow() {
-        if (!cloudUrl()) { cloudStatus('☁️ No cloud code on this device - tap "Cloud code" to paste it'); return; }
+        if (!cloudUrl()) { cloudStatus('☁️ No sync code on this device - open the soap app and paste it once'); return; }
         if (!cloudPin()) { cloudStatus('🔑 No cloud PIN on this device - tap "Cloud PIN" to set it'); return; }
         const { plain } = await cloudRead();
         const before = cloudRows.length;
@@ -1491,7 +1506,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         return before;
     }
     async function cloudPushNow() {
-        if (!cloudUrl()) { cloudStatus('☁️ No cloud code on this device - tap "Cloud code" to paste it'); return; }
+        if (!cloudUrl()) { cloudStatus('☁️ No sync code on this device - open the soap app and paste it once'); return; }
         if (!cloudPin()) { cloudStatus('🔑 No cloud PIN on this device - tap "Cloud PIN" to set it'); return; }
         const rows = mergeRows(cloudRows, currentRows());
         cloudRows = rows;
@@ -1524,7 +1539,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         return id;
     }
     async function cloudSyncNow() {
-        if (!cloudUrl()) { cloudStatus('☁️ No cloud code on this device - tap "Cloud code" to paste it'); return; }
+        if (!cloudUrl()) { cloudStatus('☁️ No sync code on this device - open the soap app and paste it once'); return; }
         if (!cloudPin()) { cloudStatus('🔑 No cloud PIN on this device - tap "Cloud PIN" to set it'); return; }
         cloudStatus('⟳ Syncing…');
         if (dirty) { await cloudPushNow(); return; }     /* local has fresh edits → keep them */
