@@ -115,6 +115,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
 
 <div class="topbar">
     <span class="tb-status" id="tb-status">☁️ the cloud holds everything — draft + register</span>
+    <button class="tb-clear" id="cloud-code-btn" onclick="askCloudPath()">☁️ Cloud code</button>
     <button class="tb-clear" id="cloud-pin-btn" onclick="askCloudPin()">🔑 Cloud PIN</button>
     <button class="tb-clear" id="clear-all-btn" onclick="clearAllData()">🗑 Clear all data</button>
 </div>
@@ -1245,8 +1246,26 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
     }
 
     // ---------- Cloud register (our Firebase · own path · never the soap-log doc) ----------
-    const CLOUD_PATH = 'lab/incoming-pm-865b658190c198039dc1e173.json';
-    const CLOUD_URL = 'https://soap-lab-shift-sync-default-rtdb.europe-west1.firebasedatabase.app/' + CLOUD_PATH;
+    const CLOUD_BASE = 'https://soap-lab-shift-sync-default-rtdb.europe-west1.firebasedatabase.app/';
+    const PATH_KEY = 'ipm-cloud-path';
+    /* the cloud address is pasted once on this device; it is never written in the page */
+    function cloudPath() { try { return (localStorage.getItem(PATH_KEY) || '').trim(); } catch (e) { return ''; } }
+    function saveCloudPath(v) { try { if (v) localStorage.setItem(PATH_KEY, v); else localStorage.removeItem(PATH_KEY); } catch (e) {} }
+    function cloudUrl() {
+        const p = cloudPath();
+        if (!p) return '';
+        return p.indexOf('http') === 0 ? p : (CLOUD_BASE + p.replace(/^\/+/, ''));
+    }
+    function askCloudPath() {
+        const cur = cloudPath();
+        const v = prompt(cur ? 'Enter the NEW cloud sync code for this app:' : 'Paste the cloud sync code for this app:');
+        if (v === null) return;
+        const t = v.trim();
+        if (!t) { cloudStatus('The code cannot be empty.'); return; }
+        saveCloudPath(t);
+        cloudStatus('Cloud code saved on this device.');
+    }
+    window.askCloudPath = askCloudPath;
     const PIN_KEY = 'ipm-cloud-pin';
     function cloudPin() { try { return localStorage.getItem(PIN_KEY) || ''; } catch (e) { return ''; } }
     function saveCloudPin(v) { try { if (v) localStorage.setItem(PIN_KEY, v); else localStorage.removeItem(PIN_KEY); } catch (e) {} }
@@ -1356,8 +1375,9 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         return s;
     }
     async function cloudRead(pinOverride) {
+        if (!cloudUrl()) throw new Error('no cloud code on this device');
         if (!pinOverride && !cloudPin()) throw new Error('no cloud PIN on this device');
-        const r = await fetch(CLOUD_URL + '?cb=' + Date.now(), { cache: 'no-store' });
+        const r = await fetch(cloudUrl() + '?cb=' + Date.now(), { cache: 'no-store' });
         if (!r.ok) throw new Error('HTTP ' + r.status + ' reading the cloud');
         const body = await r.json();
         if (!body || body.enc !== 'aesgcm') throw new Error('the cloud document is not encrypted');
@@ -1371,7 +1391,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         const iv = crypto.getRandomValues(new Uint8Array(12));
         const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(JSON.stringify(plain)));
         const out = { v: 2, sv: 2, enc: 'aesgcm', salt: saltB64, iv: b64(iv), ct: b64(new Uint8Array(ct)) };
-        const r = await fetch(CLOUD_URL, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(out) });
+        const r = await fetch(cloudUrl(), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(out) });
         if (!r.ok) throw new Error('HTTP ' + r.status + ' writing the cloud');
         const back = await cloudRead();                       /* verify */
         const ok = JSON.stringify(back.plain.rows || []) === JSON.stringify(plain.rows || []);
@@ -1443,6 +1463,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
     }
 
     async function cloudPullNow() {
+        if (!cloudUrl()) { cloudStatus('☁️ No cloud code on this device - tap "Cloud code" to paste it'); return; }
         if (!cloudPin()) { cloudStatus('🔑 No cloud PIN on this device - tap "Cloud PIN" to set it'); return; }
         const { plain } = await cloudRead();
         const before = cloudRows.length;
@@ -1470,6 +1491,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         return before;
     }
     async function cloudPushNow() {
+        if (!cloudUrl()) { cloudStatus('☁️ No cloud code on this device - tap "Cloud code" to paste it'); return; }
         if (!cloudPin()) { cloudStatus('🔑 No cloud PIN on this device - tap "Cloud PIN" to set it'); return; }
         const rows = mergeRows(cloudRows, currentRows());
         cloudRows = rows;
@@ -1502,6 +1524,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         return id;
     }
     async function cloudSyncNow() {
+        if (!cloudUrl()) { cloudStatus('☁️ No cloud code on this device - tap "Cloud code" to paste it'); return; }
         if (!cloudPin()) { cloudStatus('🔑 No cloud PIN on this device - tap "Cloud PIN" to set it'); return; }
         cloudStatus('⟳ Syncing…');
         if (dirty) { await cloudPushNow(); return; }     /* local has fresh edits → keep them */
