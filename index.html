@@ -103,6 +103,8 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
     .sheet { background:#fff; color:#000; border:1px solid var(--line); border-radius:8px; padding:10px; overflow-x:auto; -webkit-overflow-scrolling:touch; margin-top:10px; }
     .chk { display:flex; align-items:center; gap:8px; font-size:13.5px; font-weight:600; margin-top:8px; cursor:pointer; }
     .chk input { width:18px; height:18px; accent-color:var(--blue); }
+    .grid3 { display:grid; grid-template-columns:1fr 100px 46px; gap:8px; align-items:end; }
+    .dice { width:100%; height:40px; padding:0; font-size:18px; }
     .qrow { border:1px solid var(--line); border-radius:10px; padding:10px; margin-top:10px; background:var(--field); }
     .qrow .qn { font-size:12.5px; font-weight:700; margin-bottom:6px; word-break:break-word; }
     .empty { color:var(--muted); font-size:13px; text-align:center; padding:8px; }
@@ -402,7 +404,10 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         // tables for one material (one table per pallet)
         function tablesFor(it) {
             const gr = genRowsOf(it);
-            if (gr) return { h: emailTables(gr), pl: gr.map(r => r.map(v => v.toFixed(2)).join('\t')).join('\n') + '\n' };
+            if (gr) {
+                genMissing(it).forEach(n => warnings.push(`${it.name}: Generator pallet ${n} has no value`));
+                return { h: emailTables(gr), pl: gr.map(r => r.map(v => v.toFixed(2)).join('\t')).join('\n') + '\n' };
+            }
             if (it.gen && it.gen.use) warnings.push(`${it.name}: Generator is on — type its value`);
             let h = '', pl = '', any = false;
             it.pals.forEach((pal, p) => {
@@ -681,13 +686,41 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
     }
 
 
-    // ---------- Generator (one per GSM material + a free one) ----------
+    // ---------- Generator: one per GSM material (+ a free one); EVERY PALLET has its own value & random ----------
     const GEN_SPREADS = [0.1, 0.2, 0.3, 0.5, 1];
-    const newGen = () => ({ value: '', spread: 0.2, tables: 1, rows: [], use: false });
-    const freeGen = newGen();
-    const GEN = key => key === 'free' ? freeGen : (find(+key).gen || (find(+key).gen = newGen()));
+    const newPal = (spread = 0.2) => ({ value: '', spread, row: null });
+    const newGen = () => ({ tables: 1, pals: [newPal()], use: false });
+    /* a draft saved by the older generator (one value + N rows) becomes per-pallet values, rows kept */
+    function normGen(g) {
+        if (!g || typeof g !== 'object') return newGen();
+        if (!Array.isArray(g.pals)) {
+            const rows = Array.isArray(g.rows) ? g.rows : [];
+            const n = Math.max(1, Math.min(MAX_PALLETS, g.tables || rows.length || 1));
+            g.pals = Array.from({ length: n }, (_, i) => ({
+                value: (g.value === undefined || g.value === null) ? '' : g.value,
+                spread: (g.spread === undefined ? 0.2 : g.spread),
+                row: rows[i] || null
+            }));
+            g.tables = n;
+            delete g.rows; delete g.value; delete g.spread;
+        }
+        if (!g.pals.length) g.pals.push(newPal());
+        g.tables = Math.max(1, Math.min(MAX_PALLETS, g.tables || g.pals.length));
+        while (g.pals.length < g.tables) g.pals.push(newPal(g.pals[g.pals.length - 1].spread));
+        g.pals.length = g.tables;
+        g.use = !!g.use;
+        return g;
+    }
+    const freeGen = normGen(newGen());
+    const GEN = key => key === 'free' ? freeGen : normGen(find(+key).gen || (find(+key).gen = newGen()));
+    const rowsOfGen = g => g.pals.map(p => p.row).filter(Boolean);
     // Tables the email / Excel log should use for this material (null = use the calculator)
-    function genRowsOf(it) { return it.gen && it.gen.use && it.gen.rows.length ? it.gen.rows : null; }
+    function genRowsOf(it) {
+        if (!(it.gen && it.gen.use)) return null;
+        const r = rowsOfGen(it.gen);
+        return r.length ? r : null;
+    }
+    const genMissing = it => it.gen.pals.map((p, i) => p.row ? 0 : i + 1).filter(Boolean);
 
     function emailTables(rows) {
         const s = sizePct / 100, fs = (15 * s).toFixed(2), padV = (5 * s).toFixed(2), padH = (10 * s).toFixed(2);
@@ -699,53 +732,59 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
             row.map(v => `<td style="${cell}">${v.toFixed(2)}</td>`).join('') + `</tr></table>`
         ).join('');
     }
-    function genBuild(g) {
-        const v = parseFloat(g.value);
-        g.rows = !isFinite(v) ? [] : Array.from({ length: g.tables }, () =>
-            Array.from({ length: PER_ROW }, () => +(v + (Math.random() * 2 - 1) * g.spread).toFixed(2)));
+    // new random numbers for ONE pallet only
+    function palBuild(p) {
+        const v = parseFloat(p.value);
+        p.row = !isFinite(v) ? null : Array.from({ length: PER_ROW }, () => +(v + (Math.random() * 2 - 1) * p.spread).toFixed(2));
     }
-    const genPreviewHtml = g => g.rows.length ? emailTables(g.rows) : '<div class="empty" style="color:#5c6786;">Type a value to generate the tables.</div>';
+    const palPreview = p => p.row ? emailTables([p.row]) : '<div class="empty" style="color:#5c6786;">Type a value to generate.</div>';
 
     function renderGen() {
         const list = ITEMS.filter(it => it.sel && it.gsm);
         const blocks = list.length ? list.map(it => ({ key: it.id, title: it.name, item: it })) : [{ key: 'free', title: 'Free generator', item: null }];
         $('gen-blocks').innerHTML = blocks.map(b => {
             const g = GEN(b.key);
+            const pals = g.pals.map((p, k) => `
+                <div class="pallet-box">
+                    <div class="pl">Pallet ${k + 1}</div>
+                    <div class="grid3">
+                        <div><label class="lb">Value</label>
+                            <input type="number" step="any" inputmode="decimal" placeholder="e.g. 110" value="${esc(p.value)}" oninput="PM.gen('${b.key}', ${k}, this.value)"></div>
+                        <div><label class="lb">Range ±</label>
+                            <select onchange="PM.genSpread('${b.key}', ${k}, this.value)">${GEN_SPREADS.map(v => `<option value="${v}" ${v === p.spread ? 'selected' : ''}>± ${v}</option>`).join('')}</select></div>
+                        <div><button class="btn dice" title="New random numbers for this pallet only" onclick="PM.genRegen('${b.key}', ${k})">🎲</button></div>
+                    </div>
+                    <div class="sheet" id="gp-${b.key}-${k}">${palPreview(p)}</div>
+                </div>`).join('');
             return `
             <div class="gsm-card">
                 <h3>${esc(b.title)}</h3>
-                <div class="grid2">
-                    <div><label class="lb">Value</label>
-                        <input type="number" step="any" inputmode="decimal" placeholder="e.g. 110" value="${esc(g.value)}" oninput="PM.gen('${b.key}', this.value)"></div>
-                    <div><label class="lb">Tables (pallets)</label>
-                        <div class="stepper">
-                            <button onclick="PM.genTables('${b.key}', -1)">−</button>
-                            <div class="n">${g.tables}</div>
-                            <button onclick="PM.genTables('${b.key}', 1)">＋</button>
-                        </div></div>
+                <label class="lb">Pallets (each one has its own value)</label>
+                <div class="stepper">
+                    <button onclick="PM.genTables('${b.key}', -1)">−</button>
+                    <div class="n">${g.tables}</div>
+                    <button onclick="PM.genTables('${b.key}', 1)">＋</button>
                 </div>
-                <label class="lb" style="margin-top:10px;">Range ±</label>
-                <div class="chips">${GEN_SPREADS.map(v => `<button class="chip ${v === g.spread ? 'on' : ''}" onclick="PM.genSpread('${b.key}', ${v})">± ${v}</button>`).join('')}</div>
-                <div class="toolbar">
-                    <button class="btn" onclick="PM.genRegen('${b.key}')">🎲 Generate</button>
-                    <button class="btn" id="gc-${b.key}" ${g.rows.length ? '' : 'disabled'} onclick="copyGen('${b.key}')">📋 Copy tables</button>
+                ${pals}
+                <div class="toolbar" style="margin-top:10px;">
+                    <button class="btn" onclick="PM.genRegenAll('${b.key}')">🎲 Regenerate all</button>
+                    <button class="btn" id="gc-${b.key}" ${rowsOfGen(g).length ? '' : 'disabled'} onclick="copyGen('${b.key}')">📋 Copy tables</button>
                 </div>
-                <div class="sheet" id="gp-${b.key}">${genPreviewHtml(g)}</div>
                 ${b.item ? `<label class="chk"><input type="checkbox" ${g.use ? 'checked' : ''} onchange="PM.genUse(${b.item.id}, this.checked)"> Use in the email &amp; Excel Log for this material</label>` : ''}
             </div>`;
         }).join('');
     }
-    // typing in a value box: refresh only that block's preview (keeps keyboard focus)
-    function genTyped(key) {
+    // one pallet changed: refresh only its own preview (keeps keyboard focus, leaves the other pallets untouched)
+    function genRefresh(key, k) {
         const g = GEN(key);
-        $('gp-' + key).innerHTML = genPreviewHtml(g);
-        $('gc-' + key).disabled = !g.rows.length;
+        $(`gp-${key}-${k}`).innerHTML = palPreview(g.pals[k]);
+        $('gc-' + key).disabled = !rowsOfGen(g).length;
         if (key !== 'free') renderPreview();
     }
     function copyGen(key) {
-        const g = GEN(key);
-        const html = `<div style="font-family:Calibri,Arial,sans-serif;">${emailTables(g.rows)}</div>`;
-        const plain = g.rows.map(r => r.map(v => v.toFixed(2)).join('\t')).join('\n');
+        const rows = rowsOfGen(GEN(key));
+        const html = `<div style="font-family:Calibri,Arial,sans-serif;">${emailTables(rows)}</div>`;
+        const plain = rows.map(r => r.map(v => v.toFixed(2)).join('\t')).join('\n');
         clipCopy(html, plain, $('gc-' + key), '📋 Copy tables');
     }
 
@@ -792,13 +831,17 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
             renderLogPreview(); renderIncPreview();
         },
         logItem(id, k, v) { find(id)[k] = v; renderLogPreview(); },
-        gen(key, v) { const g = GEN(key); g.value = v; genBuild(g); genTyped(key); },
-        genSpread(key, v) { const g = GEN(key); g.spread = v; genBuild(g); renderGen(); if (key !== 'free') renderPreview(); },
+        gen(key, k, v) { const p = GEN(key).pals[k]; p.value = v; palBuild(p); genRefresh(key, k); },
+        genSpread(key, k, v) { const p = GEN(key).pals[k]; p.spread = +v; palBuild(p); genRefresh(key, k); },
+        genRegen(key, k) { palBuild(GEN(key).pals[k]); genRefresh(key, k); },
+        genRegenAll(key) { GEN(key).pals.forEach(palBuild); renderGen(); if (key !== 'free') renderPreview(); },
         genTables(key, d) {
-            const g = GEN(key); g.tables = Math.min(MAX_PALLETS, Math.max(1, g.tables + d));
-            genBuild(g); renderGen(); if (key !== 'free') renderPreview();
+            const g = GEN(key), n = Math.min(MAX_PALLETS, Math.max(1, g.tables + d));
+            if (n === g.tables) return;
+            while (g.pals.length < n) g.pals.push(newPal(g.pals[g.pals.length - 1].spread));   // new pallet = empty value
+            g.pals.length = n; g.tables = n;                                                  // existing pallets keep their numbers
+            renderGen(); if (key !== 'free') renderPreview();
         },
-        genRegen(key) { genBuild(GEN(key)); renderGen(); if (key !== 'free') renderPreview(); },
         genUse(id, on) { GEN(id).use = on; renderGen(); renderCards(); renderPreview(); },
         inc(id, k, v) { find(id)[k] = v; renderIncPreview(); renderLogPreview(); },
         incHeader(on) { inc.header = on; renderIncPreview(); },
@@ -1326,12 +1369,12 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
                 name: it.name, gsm: it.gsm, variant: it.variant, sel: !!it.sel,
                 qty: it.qty || '', truck: it.truck || '', trader: it.trader || '', logQty: it.logQty || '',
                 pals: (it.pals || []).map(p => ({ variant: p.variant, width: p.width || '', repeat: p.repeat || '', weight: p.weight || '', row: p.row || null })),
-                gen: it.gen ? { value: it.gen.value, spread: it.gen.spread, tables: it.gen.tables, rows: it.gen.rows, use: it.gen.use } : null
+                gen: it.gen ? { tables: it.gen.tables, pals: it.gen.pals.map(p => ({ value: p.value || '', spread: p.spread, row: p.row || null })), use: !!it.gen.use } : null
             })),
             customItems: ITEMS.filter(it => it.custom).map(it => ({ name: it.name, gsm: it.gsm })),
             traders: traders(),
             traderMap: traderMap,
-            genFree: { value: freeGen.value, spread: freeGen.spread, tables: freeGen.tables, rows: freeGen.rows, use: freeGen.use }
+            genFree: { tables: freeGen.tables, pals: freeGen.pals.map(p => ({ value: p.value || '', spread: p.spread, row: p.row || null })), use: !!freeGen.use }
         };
     }
     function applyState(st) {
@@ -1351,14 +1394,11 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
             it.sel = !!s.sel;
             it.qty = s.qty || ''; it.truck = s.truck || ''; it.trader = s.trader || ''; it.logQty = s.logQty || '';
             if (s.pals) it.pals = s.pals.map(p => ({ variant: p.variant, width: p.width || '', repeat: p.repeat || '', weight: p.weight || '', row: p.row || null }));
-            if (s.gen) it.gen = { value: s.gen.value || '', spread: (s.gen.spread === undefined ? 0.2 : s.gen.spread), tables: s.gen.tables || 1, rows: s.gen.rows || [], use: !!s.gen.use };
+            if (s.gen) it.gen = normGen({ tables: s.gen.tables || 1, pals: (Array.isArray(s.gen.pals) ? s.gen.pals.map(p => ({ value: p.value || '', spread: (p.spread === undefined ? 0.2 : +p.spread), row: p.row || null })) : undefined), value: s.gen.value, spread: s.gen.spread, rows: s.gen.rows, use: !!s.gen.use });
         });
         if (st.genFree) {
-            freeGen.value = st.genFree.value || '';
-            freeGen.spread = (st.genFree.spread === undefined ? 0.2 : st.genFree.spread);
-            freeGen.tables = st.genFree.tables || 1;
-            freeGen.rows = st.genFree.rows || [];
-            freeGen.use = !!st.genFree.use;
+            const fg = normGen({ tables: st.genFree.tables || 1, pals: (Array.isArray(st.genFree.pals) ? st.genFree.pals.map(p => ({ value: p.value || '', spread: (p.spread === undefined ? 0.2 : +p.spread), row: p.row || null })) : undefined), value: st.genFree.value, spread: st.genFree.spread, rows: st.genFree.rows, use: !!st.genFree.use });
+            freeGen.tables = fg.tables; freeGen.pals = fg.pals; freeGen.use = fg.use;
         }
         if (st.traders) traderExtra = st.traders.filter(t => !TRADERS_BASE.includes(t));
         if (st.traderMap) traderMap = st.traderMap;
@@ -1566,7 +1606,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
                 it.gen = null;
             });
             st.customItems = []; st.traderMap = {};
-            st.genFree = { value: '', spread: 0.2, tables: 1, rows: [], use: false };
+            st.genFree = { tables: 1, pals: [newPal()], use: false };
             st.size = 100;
             await cloudWrite({ v: 2, updatedAt: Date.now(), device: deviceId(), rows: [], state: st, traders: TRADERS_BASE.slice() }, body.salt);
         } catch (e) { /* no cloud document yet — nothing to wipe there */ }
@@ -1578,7 +1618,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
     (function trackChanges() {
         const PMx = window.PM;
         ['toggle', 'weight', 'dim', 'variant', 'pallets', 'remove', 'log', 'logItem', 'gen', 'genSpread',
-         'genTables', 'genRegen', 'genUse', 'inc', 'incHeader', 'trader', 'newTrader', 'saveTrader', 'size']
+         'genTables', 'genRegen', 'genRegenAll', 'genUse', 'inc', 'incHeader', 'trader', 'newTrader', 'saveTrader', 'size']
             .forEach(k => {
                 const f = PMx[k];
                 if (typeof f !== 'function') return;
