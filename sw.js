@@ -2,7 +2,7 @@
    App shell is cached so the app opens and works with no network.
    The cloud (Firebase) requests are NEVER cached: they are encrypted
    and must always come from the server. */
-const VERSION = 'ipm-v11';
+const VERSION = 'ipm-v12';
 const SHELL = [
   './',
   './index.html',
