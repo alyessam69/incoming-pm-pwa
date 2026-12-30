@@ -67,6 +67,9 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
     .btn-main { background:var(--accent); color:#fff; border:0; border-radius:10px; padding:12px; width:100%; font-size:15px; font-weight:700; }
     .btn-main:disabled { opacity:.5; }
 
+    #item-search { width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:8px; font:inherit; font-size:14px; background:var(--field); color:var(--ink); margin-bottom:6px; }
+    .search-note { font-size:11.5px; color:var(--muted); margin:0 0 6px; }
+    .empty { padding:12px; border:1px dashed var(--line); border-radius:10px; font-size:13px; color:var(--muted); }
     .item { display:flex; align-items:flex-start; gap:10px; padding:10px; border:1px solid var(--line); border-radius:10px; margin-bottom:6px; cursor:pointer; background:var(--field); }
     .item.on { background:var(--blue-soft); border-color:var(--item-on-border); }
     .item input { width:20px; height:20px; margin-top:1px; flex:none; accent-color:var(--blue); }
@@ -136,6 +139,8 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
             <button class="btn" onclick="selectAll(true)">Select all</button>
             <button class="btn" onclick="selectAll(false)">Clear</button>
         </div>
+        <input type="search" id="item-search" placeholder="Search a material — the first letters are enough…" autocomplete="off" oninput="PM.search(this.value)">
+        <div class="search-note" id="search-note"></div>
         <div id="items"></div>
 
         <div class="add-row">
@@ -244,12 +249,38 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
             savannah_avg:   { width:140, repeat:162, lsl:104.5, usl:115.5, target:110 },
             savannah_moment:{ width:140, repeat:162, lsl:90,    usl:100,   target:95  },
             ivyjini_spot:   { width:136, repeat:160, lsl:90,    usl:100,   target:95  },
-            ivyjini_avg:    { width:136, repeat:160, lsl:104.5, usl:115.5, target:110 }
+            ivyjini_avg:    { width:136, repeat:160, lsl:104.5, usl:115.5, target:110 },
+            v13: { width:null, repeat:null, lsl:107.35, usl:118.65, target:113 },
+            v24: { width:null, repeat:null, lsl:91.2, usl:100.8, target:96 },
+            v26: { width:null, repeat:null, lsl:89.3, usl:98.7, target:94 },
+            v28: { width:null, repeat:null, lsl:92.15, usl:101.85, target:97 },
+            v29: { width:null, repeat:null, lsl:96.9, usl:107.1, target:102 },
+            v33: { width:null, repeat:null, lsl:110.2, usl:121.8, target:116 },
+            v34: { width:null, repeat:null, lsl:93.1, usl:102.9, target:98 },
+            v35: { width:null, repeat:null, lsl:95.0, usl:105.0, target:100 },
+            v36: { width:null, repeat:null, lsl:103.55, usl:114.45, target:109 },
+            v47: { width:null, repeat:null, lsl:90.25, usl:99.75, target:95 },
+            v70: { width:null, repeat:null, lsl:95.0, usl:105.0, target:100 },
+            v72: { width:null, repeat:null, lsl:91.2, usl:100.8, target:96 },
+            v74: { width:null, repeat:null, lsl:95.0, usl:105.0, target:100 },
+            v99: { width:null, repeat:null, lsl:90.25, usl:99.75, target:95 },
+            v101: { width:null, repeat:null, lsl:91.2, usl:100.8, target:96 },
+            v114: { width:null, repeat:null, lsl:96.9, usl:107.1, target:102 },
+            v115: { width:null, repeat:null, lsl:88.35, usl:97.65, target:93 },
+            v116: { width:null, repeat:null, lsl:111.15, usl:122.85, target:117 },
+            v117: { width:null, repeat:null, lsl:97.85, usl:108.15, target:103 },
+            v118: { width:null, repeat:null, lsl:104.5, usl:115.5, target:110 },
+            v119: { width:null, repeat:null, lsl:115.9, usl:128.1, target:122 },
+            v120: { width:null, repeat:null, lsl:113.05, usl:124.95, target:119 },
+            v121: { width:null, repeat:null, lsl:91.2, usl:100.8, target:96 },
+            v122: { width:null, repeat:null, lsl:97.85, usl:108.15, target:103 },
+            v123: { width:null, repeat:null, lsl:92.15, usl:101.85, target:97 },
         },
         stiff: {
             savannah:  { width:95,  repeat:146,  lsl:121.5, usl:131.25, target:125 },
             ivyjini:   { width:93,  repeat:null, lsl:123.5, usl:136.5,  target:130 },
-            custom103: { width:103, repeat:null, lsl:null,  usl:null,   target:130 }
+            custom103: { width:103, repeat:null, lsl:null,  usl:null,   target:130 },
+            v95: { width:null, repeat:null, lsl:131.1, usl:144.9, target:138 },
         }
     };
     const VARIANTS = {
@@ -258,12 +289,38 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
             ['savannah_avg','Savannah — Target on Average ±5% (W140 × RL162)'],
             ['savannah_moment','Savannah Moment (W140 × RL162)'],
             ['ivyjini_spot','IVY & Jini — Target (W136 × RL160)'],
-            ['ivyjini_avg','IVY & Jini — Target on Average ±5% (W136 × RL160)']
+            ['ivyjini_avg','IVY & Jini — Target on Average ±5% (W136 × RL160)'],
+            ['v13','113 GSM ±5% — this material (enter W × RL)'],
+            ['v24','96 GSM ±5% — this material (enter W × RL)'],
+            ['v26','94 GSM ±5% — this material (enter W × RL)'],
+            ['v28','97 GSM ±5% — this material (enter W × RL)'],
+            ['v29','102 GSM ±5% — this material (enter W × RL)'],
+            ['v33','116 GSM ±5% — this material (enter W × RL)'],
+            ['v34','98 GSM ±5% — this material (enter W × RL)'],
+            ['v35','100 GSM ±5% — this material (enter W × RL)'],
+            ['v36','109 GSM ±5% — this material (enter W × RL)'],
+            ['v47','95 GSM ±5% — this material (enter W × RL)'],
+            ['v70','100 GSM ±5% — this material (enter W × RL)'],
+            ['v72','96 GSM ±5% — this material (enter W × RL)'],
+            ['v74','100 GSM ±5% — this material (enter W × RL)'],
+            ['v99','95 GSM ±5% — this material (enter W × RL)'],
+            ['v101','96 GSM ±5% — this material (enter W × RL)'],
+            ['v114','102 GSM ±5% — this material (enter W × RL)'],
+            ['v115','93 GSM ±5% — this material (enter W × RL)'],
+            ['v116','117 GSM ±5% — this material (enter W × RL)'],
+            ['v117','103 GSM ±5% — this material (enter W × RL)'],
+            ['v118','110 GSM ±5% — this material (enter W × RL)'],
+            ['v119','122 GSM ±5% — this material (enter W × RL)'],
+            ['v120','119 GSM ±5% — this material (enter W × RL)'],
+            ['v121','96 GSM ±5% — this material (enter W × RL)'],
+            ['v122','103 GSM ±5% — this material (enter W × RL)'],
+            ['v123','97 GSM ±5% — this material (enter W × RL)'],
         ],
         stiff: [
             ['savannah','Savannah (W95 × RL146)'],
             ['ivyjini','IVY & Jini (W93 ±1)'],
-            ['custom103','Stiffener 103 mm — 130 GSM (enter repeat)']
+            ['custom103','Stiffener 103 mm — 130 GSM (enter repeat)'],
+            ['v95','138 GSM ±5% — this material (enter W × RL)'],
         ]
     };
 
@@ -282,7 +339,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         { id:10, name:'LIQUID CAUSTIC SODA FOR SOAP',  gsm:null },
         { id:11, name:'PLASTIC SHRINK 4 BUNDLING SOAP',  gsm:null },
         { id:12, name:'RSC CARTON ROYAL LATHER PREMGLD 48X100G',  gsm:null },
-        { id:13, name:'WRAPPER SOAP SAVNH CLASSIC 110GM',  gsm:null },
+        { id:13, name:'WRAPPER SOAP SAVNH CLASSIC 110GM',  gsm:'wrap', variant:'v13' },
         { id:14, name:'IMP SLES FOR SOAP - GALAXY',  gsm:null },
         { id:15, name:'UNIT CARTON ROYAL LATHER PREMGOLD 70G',  gsm:null },
         { id:16, name:'WOODEN PALLET 100X100 FOR SOAP',  gsm:null },
@@ -293,19 +350,19 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         { id:21, name:'REVAMP RSC CTN RL PREMIUMGOLD 48X110G',  gsm:null },
         { id:22, name:'SOFT SALT FOR SOAP',  gsm:null },
         { id:23, name:'EDTA TRILON B POWDER LOCAL',  gsm:null },
-        { id:24, name:'PAPER WRAPPER_IVY PATCHOULI_110G_95GSM',  gsm:null },
+        { id:24, name:'PAPER WRAPPER_IVY PATCHOULI_110G_95GSM',  gsm:'wrap', variant:'v24' },
         { id:25, name:'IMP TIO2',  gsm:null },
-        { id:26, name:'PAPER WRAPPER_IVY ROSE_110G_95GSM',  gsm:null },
+        { id:26, name:'PAPER WRAPPER_IVY ROSE_110G_95GSM',  gsm:'wrap', variant:'v26' },
         { id:27, name:'UNIT CARTON ROYAL LATHER PRLWHT 70G',  gsm:null },
-        { id:28, name:'WRAPPER SAVNH WILD LAVENDER',  gsm:null },
-        { id:29, name:'WRAPPER_SAVA MOM_150G COTTON FLOWER&MUSK',  gsm:null },
+        { id:28, name:'WRAPPER SAVNH WILD LAVENDER',  gsm:'wrap', variant:'v28' },
+        { id:29, name:'WRAPPER_SAVA MOM_150G COTTON FLOWER&MUSK',  gsm:'wrap', variant:'v29' },
         { id:30, name:'PERFUME_VIRDIS 102041F',  gsm:null },
         { id:31, name:'RSC CARTON IVY BAR 48X100G_ALL VARIANTS',  gsm:null },
         { id:32, name:'RSC CARTON ROYAL LATHER PREMGOLD 72X70G',  gsm:null },
-        { id:33, name:'WRAPPER SOAP SAVNH CLASSIC 70G',  gsm:null },
-        { id:34, name:'WRAPPER_SAVA MOM_150G LEMON BLOSOM&ORANG',  gsm:null },
-        { id:35, name:'WRAPPER_SAVA MOM_150G ROSE BLOSSOM&BERRI',  gsm:null },
-        { id:36, name:'WRAPPER_SAVANNAH CLASSIC 150GM',  gsm:null },
+        { id:33, name:'WRAPPER SOAP SAVNH CLASSIC 70G',  gsm:'wrap', variant:'v33' },
+        { id:34, name:'WRAPPER_SAVA MOM_150G LEMON BLOSOM&ORANG',  gsm:'wrap', variant:'v34' },
+        { id:35, name:'WRAPPER_SAVA MOM_150G ROSE BLOSSOM&BERRI',  gsm:'wrap', variant:'v35' },
+        { id:36, name:'WRAPPER_SAVANNAH CLASSIC 150GM',  gsm:'wrap', variant:'v36' },
         { id:37, name:'BOPP 300 MM 30 MICRON(2X3)',  gsm:null },
         { id:38, name:'CLEANER 4 PRINT MACHINE -SOAP',  gsm:null },
         { id:39, name:'INK TANKER FOR 8920',  gsm:null },
@@ -316,7 +373,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         { id:44, name:'SOLVENT TANKER FOR 8920',  gsm:null },
         { id:45, name:'TINOPAL CBS-X',  gsm:null },
         { id:46, name:'UNIT CARTON ROYAL LATHER PREMGOLD 100G',  gsm:null },
-        { id:47, name:'WRAPPER SOAP_EVA IVORY 70G',  gsm:null },
+        { id:47, name:'WRAPPER SOAP_EVA IVORY 70G',  gsm:'wrap', variant:'v47' },
         { id:48, name:'BOPP IVY GLYCERIN PATCHOULI_4X100G',  gsm:null },
         { id:49, name:'BOPP IVY GLYCERIN_ MAGICAL NIGHT_48X100G',  gsm:null },
         { id:50, name:'BOPP OVERWRAP 185MM CREAMY MUSK',  gsm:null },
@@ -339,11 +396,11 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         { id:67, name:'RSC CRT_SAV MOM R_48X150GM_ROSE BLOSM&BR',  gsm:null },
         { id:68, name:'RSC CRT_SAV MOM R_48X150GM_WILD LAVENDER',  gsm:null },
         { id:69, name:'RSC CRT_SAV MOM R_48X150G_LEMN BLSM&ORNG',  gsm:null },
-        { id:70, name:'WRAPPER SAVNH CREAMY MUSK',  gsm:null },
+        { id:70, name:'WRAPPER SAVNH CREAMY MUSK',  gsm:'wrap', variant:'v70' },
         { id:71, name:'WRAPPER SAVNH JAS&ALOE VERA',  gsm:null },
-        { id:72, name:'WRAPPER SAVNH ROSE BLOSSOM&BERRY',  gsm:null },
+        { id:72, name:'WRAPPER SAVNH ROSE BLOSSOM&BERRY',  gsm:'wrap', variant:'v72' },
         { id:73, name:'WRAPPER SOAP SAVNH CLASSIC 120G',  gsm:null },
-        { id:74, name:'WRAPPER_SAVA MOM_150G WILD LAVENDER',  gsm:null },
+        { id:74, name:'WRAPPER_SAVA MOM_150G WILD LAVENDER',  gsm:'wrap', variant:'v74' },
         { id:75, name:'ADHESIVE TAPE 600MTRS',  gsm:null },
         { id:76, name:'BOPP IVY GLYCERIN LAVENDER_4X110G',  gsm:null },
         { id:77, name:'BOPP IVY GLYCERIN ROSE_4X100G',  gsm:null },
@@ -364,13 +421,13 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         { id:92, name:'IMP PIGMENTS_SOAP ORANGE',  gsm:null },
         { id:93, name:'IMP SLES FOR SOAP',  gsm:null },
         { id:94, name:'INTERNAL PAPER WATER REPEL',  gsm:null },
-        { id:95, name:'JINI STIFFNRT 110GM',  gsm:null },
+        { id:95, name:'JINI STIFFNRT 110GM',  gsm:'stiff', variant:'v95' },
         { id:96, name:'LAURIC ACID FOR NOODLES - POWDER',  gsm:null },
         { id:97, name:'PAPER JINI CREAMY 100GM',  gsm:null },
         { id:98, name:'PAPER WRAPPER-IVY LAVENDER_100GM_95GSM',  gsm:null },
-        { id:99, name:'PAPER WRAPPER-IVY LAVENDER_110GM_95GSM',  gsm:null },
+        { id:99, name:'PAPER WRAPPER-IVY LAVENDER_110GM_95GSM',  gsm:'wrap', variant:'v99' },
         { id:100, name:'PAPER WRAPPER_MAGICAL NIGHT_100G_95GSM',  gsm:null },
-        { id:101, name:'PAPER WRAPPER_MAGICAL NIGHT_110G_95GSM',  gsm:null },
+        { id:101, name:'PAPER WRAPPER_MAGICAL NIGHT_110G_95GSM',  gsm:'wrap', variant:'v101' },
         { id:102, name:'PERFUME INFLUENCER_FIRMENICH',  gsm:null },
         { id:103, name:'PERFUME TRES CHIC',  gsm:null },
         { id:104, name:'PERFUME_TRES CHIC 54E LLF',  gsm:null },
@@ -383,16 +440,16 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         { id:111, name:'RSC CARTON ROYAL LATHER PRLWHT 72X70G',  gsm:null },
         { id:112, name:'SODIUM LAURYL SULFATE POWDER',  gsm:null },
         { id:113, name:'TALC FOR SOAP',  gsm:null },
-        { id:114, name:'WRAPPER SAVNH WILD LAVENDER 110GM',  gsm:null },
-        { id:115, name:'WRAPPER SOAP EVA 70 GM',  gsm:null },
-        { id:116, name:'WRAPPER SOAP EXOSTIC GLOW 110GM',  gsm:null },
-        { id:117, name:'WRAPPER SOAP MOMENT',  gsm:null },
-        { id:118, name:'WRAPPER SOAP SAVNH CLASSIC (EXPORT)',  gsm:null },
-        { id:119, name:'WRAPPER SOAP SAVNH MAJSTGLOW',  gsm:null },
-        { id:120, name:'WRAPPER SOAP SAVNH ORNTLGLOW',  gsm:null },
-        { id:121, name:'WRAPPER SOAP_EVA CLASSIC 70G',  gsm:null },
-        { id:122, name:'WRAPPER SOAP_EVA GOLD 70G',  gsm:null },
-        { id:123, name:'WRAPPER_SAVANNAH M ROSE BLOSOM&BERY_70GM',  gsm:null },
+        { id:114, name:'WRAPPER SAVNH WILD LAVENDER 110GM',  gsm:'wrap', variant:'v114' },
+        { id:115, name:'WRAPPER SOAP EVA 70 GM',  gsm:'wrap', variant:'v115' },
+        { id:116, name:'WRAPPER SOAP EXOSTIC GLOW 110GM',  gsm:'wrap', variant:'v116' },
+        { id:117, name:'WRAPPER SOAP MOMENT',  gsm:'wrap', variant:'v117' },
+        { id:118, name:'WRAPPER SOAP SAVNH CLASSIC (EXPORT)',  gsm:'wrap', variant:'v118' },
+        { id:119, name:'WRAPPER SOAP SAVNH MAJSTGLOW',  gsm:'wrap', variant:'v119' },
+        { id:120, name:'WRAPPER SOAP SAVNH ORNTLGLOW',  gsm:'wrap', variant:'v120' },
+        { id:121, name:'WRAPPER SOAP_EVA CLASSIC 70G',  gsm:'wrap', variant:'v121' },
+        { id:122, name:'WRAPPER SOAP_EVA GOLD 70G',  gsm:'wrap', variant:'v122' },
+        { id:123, name:'WRAPPER_SAVANNAH M ROSE BLOSOM&BERY_70GM',  gsm:'wrap', variant:'v123' },
     ];
     const SIZES = [20,25,35,40,50,65,75,80,100];
     const SPREAD = 0.2, PER_ROW = 6, MAX_PALLETS = 10;
@@ -445,8 +502,28 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
     function regenItem(it) { for (let p = 0; p < it.pals.length; p++) regenRow(it, p); }
 
     // ---------- Rendering: item list ----------
+    let itemFilter = '';
+    function matchRank(it, q) {
+        if (!q) return 0;
+        const n = it.name.toUpperCase();
+        if (n.startsWith(q)) return 1;      /* first letters of the name */
+        if (n.includes(q)) return 2;        /* anywhere inside it */
+        return it.sel ? 3 : 0;              /* ticked but not matching: still shown, after the matches */
+    }
+    function visibleItems() {
+        const q = itemFilter.trim().toUpperCase();
+        const rows = ITEMS.map((it, i) => ({ it, i, r: matchRank(it, q) }));
+        if (!q) return rows;
+        return rows.filter(x => x.r > 0).sort((a, b) => a.r - b.r || a.i - b.i);
+    }
     function renderItems() {
-        $('items').innerHTML = ITEMS.map((it, i) => `
+        const rows = visibleItems(), q = itemFilter.trim(), note = $('search-note');
+        if (note) note.textContent = q ? `${rows.length} of ${ITEMS.length} shown — Select all / Clear apply to these` : '';
+        if (!rows.length) {
+            $('items').innerHTML = '<div class="empty">No material with that name. Clear the box to see the full list.</div>';
+            return;
+        }
+        $('items').innerHTML = rows.map(({ it, i }) => `
             <label class="item ${it.sel ? 'on' : ''}">
                 <input type="checkbox" ${it.sel ? 'checked' : ''} onchange="PM.toggle(${it.id}, this.checked)">
                 <div class="nm">${i + 1}- ${esc(it.name)}${it.gsm ? '<span class="badge">GSM table</span>' : ''}</div>
@@ -462,7 +539,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         $('gsm-cards').innerHTML = sel.map(it => {
             let pallets = '';
             it.pals.forEach((pl, p) => {
-                const opts = VARIANTS[it.gsm].map(([v, l]) => `<option value="${v}" ${v === pl.variant ? 'selected' : ''}>${esc(l)}</option>`).join('');
+                const opts = VARIANTS[it.gsm].filter(([v]) => !/^v\d+$/.test(v) || v === pl.variant).map(([v, l]) => `<option value="${v}" ${v === pl.variant ? 'selected' : ''}>${esc(l)}</option>`).join('');
                 pallets += `
                 <div class="pallet-box">
                     <div class="pl">Pallet ${p + 1}</div>
@@ -470,7 +547,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
                         <div class="full"><label class="lb">Product / Rule Set</label>
                             <select onchange="PM.variant(${it.id}, ${p}, this.value)">${opts}</select></div>
                         <div><label class="lb">Width (mm)</label>
-                            <input type="number" step="any" inputmode="decimal" value="${esc(pl.width)}" placeholder="${SPECS[it.gsm][pl.variant].width}" oninput="PM.dim(${it.id}, ${p}, 'width', this.value)"></div>
+                            <input type="number" step="any" inputmode="decimal" value="${esc(pl.width)}" placeholder="${SPECS[it.gsm][pl.variant].width === null ? 'enter' : SPECS[it.gsm][pl.variant].width}" oninput="PM.dim(${it.id}, ${p}, 'width', this.value)"></div>
                         <div><label class="lb">Repeat length (mm)</label>
                             <input type="number" step="any" inputmode="decimal" value="${esc(pl.repeat)}" placeholder="${SPECS[it.gsm][pl.variant].repeat === null ? 'enter' : SPECS[it.gsm][pl.variant].repeat}" oninput="PM.dim(${it.id}, ${p}, 'repeat', this.value)"></div>
                         <div><label class="lb">Weight (g)</label>
@@ -978,6 +1055,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
             traderMap[it.name] = t; persist('ipm-trader-map', traderMap);
             it.addingTrader = false; renderIncoming(); renderIncPreview();
         },
+        search(v) { itemFilter = v || ''; renderItems(); },
         size(v) { sizePct = v; renderChips(); renderGen(); renderPreview(); },
         async cloudPull() {
             cloudStatus('⬇️ Pulling…');
@@ -1012,7 +1090,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         xlWrite() { xlWrite(); },
     };
 
-    window.selectAll = on => { ITEMS.forEach(it => it.sel = on); refresh(); };
+    window.selectAll = on => { visibleItems().forEach(({ it }) => it.sel = on); refresh(); };
     window.regenerate = () => { ITEMS.forEach(it => { if (it.gsm) regenItem(it); }); renderPreview(); };
     window.copyEmail = copyEmail;
     window.copyLog = copyLog;
