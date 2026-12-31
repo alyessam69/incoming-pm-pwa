@@ -1900,9 +1900,9 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
     }
     function applyState(st) {
         if (!st) return false;
-        const autoDate = log.date;
-        if (st.date) log.date = st.date;
-        if (st.shift && st.date === autoDate) log.shift = st.shift;   /* a shift picked today stays; a new day takes the clock */
+        /* the date and the shift are never taken from a saved draft: they follow the
+           clock (A 08-15, B 16-23, C 00-07). Changing them by hand in this session still
+           works and still goes to the cloud draft; the next open reads the clock again. */
         if (st.size) sizePct = st.size;
         (st.customItems || []).forEach(o => {
             if (!o || !o.name || ITEMS.some(it => it.name === o.name)) return;
