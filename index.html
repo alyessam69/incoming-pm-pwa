@@ -1037,7 +1037,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
                 <div class="qn">${esc(it.name)}</div>
                 <div>
                     <div><label class="lb">Quantity (KG)</label>
-                        <input type="number" step="any" inputmode="decimal" value="${esc(it.logQty || '')}" placeholder="${esc(it.qty || 'same as Incoming Log')}" oninput="PM.logItem(${it.id}, 'logQty', this.value)"></div>
+                        <input type="number" step="any" inputmode="decimal" value="${esc(it.logQty || '')}" placeholder="${esc(it.qty || 'quantity')}" oninput="PM.logItem(${it.id}, 'logQty', this.value)"></div>
                 </div>
             </div>`).join('');
     }
@@ -1091,7 +1091,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
                 xlCell(esc(log.shift), { fs: 14 }),
                 xlCell(esc(it.name), { fill: '#fff', fs: 14 }),
                 xlCell(unit, { fill: '#fff', fs: 14 }),
-                xlCell(esc(it.qty || ''), { fill: '#fff', fs: 14 }),
+                xlCell(esc(it.logQty || it.qty || ''), { fill: '#fff', fs: 14 }),
                 xlCell(esc(truck), { fill: '#fff', fs: 14, extra: truckFmt }),
                 xlCell(esc(tr), { fs: 14 }),
                 xlCell(esc(tr), { fs: 14 }),
@@ -1101,7 +1101,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
                 xlCell('', { fs: 14 }),
                 xlCell('', { fs: 14, r: XL_MED })
             ].join('') + '</tr>';
-            plain += [dateText(log.date), log.shift, it.name, unit, it.qty || '', truck, tr, tr, '', '', 'Approved', '', ''].join('\t') + '\n';
+            plain += [dateText(log.date), log.shift, it.name, unit, (it.logQty || it.qty || ''), truck, tr, tr, '', '', 'Approved', '', ''].join('\t') + '\n';
         });
         return { html: `<table style="border-collapse:collapse;">${html}</table>`, plain: plain.replace(/\n$/, ''), rowCount: sel.length };
     }
@@ -1534,23 +1534,74 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         const log = parse(buildLog()).filter(r => r[0] !== 'Date');
         return { inc: inc, log: log };
     }
+    /* ---------- which sheet is which ----------
+       His workbook is edited by hand, so the sheet names drift: a trailing space, another
+       year, a renamed tab. Every sheet is scored by the header row it carries, and the
+       newest year wins when two of them look the same. */
+    function xlSheetScore(ws) {
+        let inScore = 0, gsmScore = 0;
+        const maxR = Math.min(ws.rowCount || 12, 12);
+        for (let r = 1; r <= maxR; r++) {
+            const cells = [];
+            for (let c = 1; c <= 30; c++) {
+                let v = ws.getRow(r).getCell(c).value;
+                if (v && typeof v === 'object' && v.richText) v = v.richText.map(t => t.text).join('');
+                cells.push(String(v === null || v === undefined ? '' : v).trim().toLowerCase());
+            }
+            const has = re => cells.some(x => re.test(x));
+            let i = 0, g = 0;
+            if (has(/quantity|qty|الكمية/)) { i += 2; g += 1; }
+            if (has(/truck|شاحنة|سيارة/)) i += 2;
+            if (has(/trader|تاجر/)) i += 2;
+            if (has(/^unit|الوحدة/)) i += 1;
+            if (has(/rm\s*&?\s*pm|rm name|raw material/)) i += 2;
+            if (has(/^date|التاريخ/)) i += 1;
+            const samples = cells.filter(x => /sample|عينة/.test(x)).length;
+            if (samples >= 4) g += 3;
+            if (samples >= 6) g += 2;
+            if (has(/aver|avg|average|متوسط/)) g += 3;
+            if (i > inScore) inScore = i;
+            if (g > gsmScore) gsmScore = g;
+        }
+        return { inScore: inScore, gsmScore: gsmScore };
+    }
+    function xlPickSheets(book) {
+        const typedIn = ($('xl-sheet-in').value || '').trim();
+        const typedGsm = ($('xl-sheet-gsm').value || '').trim();
+        let wsIn = typedIn ? book.getWorksheet(typedIn) : null;
+        let wsGsm = typedGsm ? book.getWorksheet(typedGsm) : null;
+        const names = [], cands = [];
+        book.eachSheet(ws => {
+            if (!ws || !ws.name) return;
+            names.push(ws.name);
+            const k = xlSheetScore(ws);
+            const y = (String(ws.name).match(/20\d\d/) || [0])[0];
+            cands.push({ ws: ws, i: k.inScore, g: k.gsmScore, year: +y || 0, rows: ws.rowCount || 0 });
+        });
+        const better = (a, b) => (a.year !== b.year) ? (a.year > b.year) : (a.rows > b.rows);
+        if (!wsIn) { let best = null; cands.forEach(c => { if (c.i >= 5 && (!best || better(c, best))) best = c; }); if (best) wsIn = best.ws; }
+        if (!wsGsm) { let best = null; cands.forEach(c => { if (c.g >= 4 && c.ws !== wsIn && (!best || better(c, best))) best = c; }); if (best) wsGsm = best.ws; }
+        if (wsIn) $('xl-sheet-in').value = wsIn.name;
+        if (wsGsm) $('xl-sheet-gsm').value = wsGsm.name;
+        return { wsIn: wsIn, wsGsm: wsGsm, names: names };
+    }
     function xlPlan() {
         const plan = $('xl-plan'), btn = $('xl-write-btn');
         if (!xlBook) { if (plan) plan.innerHTML = ''; if (btn) btn.disabled = true; return; }
         const d = xlData();
-        const wsIn = xlBook.getWorksheet($('xl-sheet-in').value.trim());
-        const wsGsm = xlBook.getWorksheet($('xl-sheet-gsm').value.trim());
+        const picked = xlPickSheets(xlBook);
+        const wsIn = picked.wsIn, wsGsm = picked.wsGsm;
         let html = '<b>' + esc(xlName) + '</b><br>';
         if (wsIn) {
             const r0 = xlNextRow(wsIn, 1, 13);
             html += '📥 Incoming Log → <b>' + esc(wsIn.name) + '</b> · columns A–M · row ' + r0 + (d.inc.length ? '–' + (r0 + d.inc.length - 1) : '') + ' (' + d.inc.length + ' row(s))<br>';
             if (d.inc.length) html += '<span style="opacity:.75">' + esc(d.inc[0].join(' · ')) + '</span><br>';
-        } else html += '⚠ the sheet "' + esc($('xl-sheet-in').value) + '" was not found<br>';
+        } else html += '⚠ no sheet in this file looks like the Incoming Log (date · shift · RM name · unit · quantity · truck · trader). The sheets it has: ' + esc(picked.names.join(' · ')) + '<br>';
         if (wsGsm) {
             const r0 = xlNextRow(wsGsm, 2, 13);
             html += '📤 Excel Log → <b>' + esc(wsGsm.name) + '</b> · columns B–M · row ' + r0 + (d.log.length ? '–' + (r0 + d.log.length - 1) : '') + ' (' + d.log.length + ' row(s))<br>';
             if (d.log.length) html += '<span style="opacity:.75">' + esc(d.log[0].join(' · ')) + '</span><br>';
-        } else html += '⚠ the sheet "' + esc($('xl-sheet-gsm').value) + '" was not found<br>';
+        } else html += '⚠ no sheet in this file looks like the Excel Log (quantity · six samples · average). The sheets it has: ' + esc(picked.names.join(' · ')) + '<br>';
         if (plan) plan.innerHTML = html;
         if (btn) btn.disabled = !(wsIn || wsGsm) || (!d.inc.length && !d.log.length);
     }
@@ -1705,95 +1756,114 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
             border: t.border || {}
         };
     }
+    /* the browser tells us the file changed under us with a raw DOM error - catch it,
+       read the file again and write once more; if it still fails, say it in plain words */
+    function xlStaleError(e) {
+        const m = String((e && (e.message || e.name)) || '');
+        return /state cached in an interface object|InvalidStateError|state had changed/i.test(m);
+    }
+    async function xlWriteRun(forceFresh) {
+        xlStatus('Writing into the workbook…');
+        const ExcelJS = await xlEngine();
+        let book = xlBook;
+        if (xlHandle && (forceFresh || !xlFresh)) {        /* re-read: never lose Excel's own edits */
+            const f = await xlHandle.getFile();
+            book = await new ExcelJS.Workbook().xlsx.load(await f.arrayBuffer());
+        }
+        xlFresh = false;
+        const now = new Date();
+        book.created = (book.created instanceof Date && !isNaN(book.created)) ? book.created : now;
+        book.modified = now;
+        const d = xlData();
+        const picked = xlPickSheets(book);
+        const wsIn = picked.wsIn, wsGsm = picked.wsGsm;
+        if (!wsIn && !wsGsm) throw new Error('no sheet in this file looks like the log — it has: ' + picked.names.join(' · '));
+        const done = [];
+        if (wsIn && d.inc.length) {
+            let r = xlNextRow(wsIn, 1, 13);
+            const start = r;
+            const tmplIn = xlRowTemplate(wsIn, 1, 13);      /* the clean format */
+            d.inc.forEach(row => {
+                for (let i = 0; i < 13; i++) {
+                    const cell = wsIn.getCell(r, 1 + i);
+                    const st = xlCellStyle(tmplIn.cols[1 + i]);   /* never a broken format */
+                    const v = row[i] === undefined ? '' : row[i];
+                    if (i === 0) { const dd = xlDate(v); if (dd) { st.numFmt = 'dd/mm/yyyy'; cell.value = dd; } else cell.value = v === '' ? null : v; }
+                    else if (i === 4) {                     /* the quantity - two decimals */
+                        const nv = xlNum(v);
+                        st.numFmt = '0.00';
+                        cell.value = (nv === '' ? null : xl2dec(nv));
+                    }
+                    else if (i === 5) {                     /* the truck: "1675/9641" must stay as it is */
+                        cell.value = (v === '') ? null : (isNaN(parseFloat(v)) || !/^-?\d+(\.\d+)?$/.test(v.trim()) ? v : xlNum(v));
+                    }
+                    else cell.value = v === '' ? null : v;
+                    cell.style = st;                     /* the clean format of the sheet */
+                }
+                if (tmplIn.height) wsIn.getRow(r).height = tmplIn.height;
+                r++;
+            });
+            done.push('📥 ' + d.inc.length + ' row(s) → ' + wsIn.name + ' row ' + start);
+        }
+        if (wsGsm && d.log.length) {
+            let r = xlNextRow(wsGsm, 2, 13);
+            const start = r;
+            const tmplG = xlRowTemplate(wsGsm, 2, 13);        /* the clean format */
+            d.log.forEach(row => {
+                for (let i = 0; i < 12; i++) {
+                    const cell = wsGsm.getCell(r, 2 + i);
+                    const st = xlCellStyle(tmplG.cols[2 + i]);   /* never a broken format */
+                    const v = row[i] === undefined ? '' : row[i];
+                    if (i === 3 || (i >= 5 && i <= 10)) {   /* the quantity + the 6 samples - two decimals */
+                        const nv = xlNum(v);
+                        st.numFmt = '0.00';
+                        cell.value = (nv === '' ? null : xl2dec(nv));
+                    }
+                    else cell.value = v === '' ? null : v;
+                    cell.style = st;
+                }
+                const ac = wsGsm.getCell(r, 13);
+                const ast = xlCellStyle(tmplG.cols[13]);
+                ast.numFmt = '0.00';
+                ac.style = ast;
+                const hasSamples = row.slice(5, 11).some(x => typeof xlNum(x) === 'number');
+                if (hasSamples) {
+                    ac.value = { formula: 'AVERAGE(' + xlCol(2 + 5) + r + ':' + xlCol(2 + 10) + r + ')' };
+                } else { const an = xlNum(row[11]); ac.value = (an === '' ? null : xl2dec(an)); }
+                if (tmplG.height) wsGsm.getRow(r).height = tmplG.height;
+                r++;
+            });
+            done.push('📤 ' + d.log.length + ' row(s) → ' + wsGsm.name + ' row ' + start);
+        }
+        const buf = await book.xlsx.writeBuffer();
+        xlBook = book; xlOut = buf;
+        if (xlHandle) {
+            const w = await xlHandle.createWritable();
+            await w.write(buf);
+            await w.close();
+            xlStatus('✅ ' + done.join(' · ') + ' — "' + xlName + '" was updated in place (no download).');
+        } else {
+            xlDownload();
+            xlStatus('✅ ' + done.join(' · ') + ' — the updated file is ready below.');
+        }
+        xlPlan();
+    }
     async function xlWrite() {
         if (!xlBook) { xlStatus('Open your Excel file first.', 'bad'); return; }
         try {
-            xlStatus('Writing into the workbook…');
-            const ExcelJS = await xlEngine();
-            let book = xlBook;
-            if (xlHandle && !xlFresh) {                      /* re-read: never lose Excel's own edits */
-                const f = await xlHandle.getFile();
-                book = await new ExcelJS.Workbook().xlsx.load(await f.arrayBuffer());
+            try {
+                await xlWriteRun(false);
+            } catch (e) {
+                if (!xlStaleError(e)) throw e;
+                xlStatus('The file changed while it was open — reading it again and writing once more…');
+                await xlWriteRun(true);
             }
-            xlFresh = false;
-            const now = new Date();
-            book.created = (book.created instanceof Date && !isNaN(book.created)) ? book.created : now;
-            book.modified = now;
-            const d = xlData();
-            const nameIn = $('xl-sheet-in').value.trim(), nameGsm = $('xl-sheet-gsm').value.trim();
-            const wsIn = book.getWorksheet(nameIn), wsGsm = book.getWorksheet(nameGsm);
-            if (!wsIn && !wsGsm) throw new Error('neither sheet was found in this workbook');
-            const done = [];
-            if (wsIn && d.inc.length) {
-                let r = xlNextRow(wsIn, 1, 13);
-                const start = r;
-                const tmplIn = xlRowTemplate(wsIn, 1, 13);      /* the clean format */
-                d.inc.forEach(row => {
-                    for (let i = 0; i < 13; i++) {
-                        const cell = wsIn.getCell(r, 1 + i);
-                        const st = xlCellStyle(tmplIn.cols[1 + i]);   /* never a broken format */
-                        const v = row[i] === undefined ? '' : row[i];
-                        if (i === 0) { const dd = xlDate(v); if (dd) { st.numFmt = 'dd/mm/yyyy'; cell.value = dd; } else cell.value = v === '' ? null : v; }
-                        else if (i === 4) {                     /* the quantity - two decimals */
-                            const nv = xlNum(v);
-                            st.numFmt = '0.00';
-                            cell.value = (nv === '' ? null : xl2dec(nv));
-                        }
-                        else if (i === 5) {                     /* the truck: "1675/9641" must stay as it is */
-                            cell.value = (v === '') ? null : (isNaN(parseFloat(v)) || !/^-?\d+(\.\d+)?$/.test(v.trim()) ? v : xlNum(v));
-                        }
-                        else cell.value = v === '' ? null : v;
-                        cell.style = st;                     /* the clean format of the sheet */
-                    }
-                    if (tmplIn.height) wsIn.getRow(r).height = tmplIn.height;
-                    r++;
-                });
-                done.push('📥 ' + d.inc.length + ' row(s) → ' + nameIn + ' row ' + start);
-            }
-            if (wsGsm && d.log.length) {
-                let r = xlNextRow(wsGsm, 2, 13);
-                const start = r;
-                const tmplG = xlRowTemplate(wsGsm, 2, 13);        /* the clean format */
-                d.log.forEach(row => {
-                    for (let i = 0; i < 12; i++) {
-                        const cell = wsGsm.getCell(r, 2 + i);
-                        const st = xlCellStyle(tmplG.cols[2 + i]);   /* never a broken format */
-                        const v = row[i] === undefined ? '' : row[i];
-                        if (i === 3 || (i >= 5 && i <= 10)) {   /* the quantity + the 6 samples - two decimals */
-                            const nv = xlNum(v);
-                            st.numFmt = '0.00';
-                            cell.value = (nv === '' ? null : xl2dec(nv));
-                        }
-                        else cell.value = v === '' ? null : v;
-                        cell.style = st;
-                    }
-                    const ac = wsGsm.getCell(r, 13);
-                    const ast = xlCellStyle(tmplG.cols[13]);
-                    ast.numFmt = '0.00';
-                    ac.style = ast;
-                    const hasSamples = row.slice(5, 11).some(x => typeof xlNum(x) === 'number');
-                    if (hasSamples) {
-                        ac.value = { formula: 'AVERAGE(' + xlCol(2 + 5) + r + ':' + xlCol(2 + 10) + r + ')' };
-                    } else { const an = xlNum(row[11]); ac.value = (an === '' ? null : xl2dec(an)); }
-                    if (tmplG.height) wsGsm.getRow(r).height = tmplG.height;
-                    r++;
-                });
-                done.push('📤 ' + d.log.length + ' row(s) → ' + nameGsm + ' row ' + start);
-            }
-            const buf = await book.xlsx.writeBuffer();
-            xlBook = book; xlOut = buf;
-            if (xlHandle) {
-                const w = await xlHandle.createWritable();
-                await w.write(buf);
-                await w.close();
-                xlStatus('✅ ' + done.join(' · ') + ' — "' + xlName + '" was updated in place (no download).');
-            } else {
-                xlDownload();
-                xlStatus('✅ ' + done.join(' · ') + ' — the updated file is ready below.');
-            }
-            xlPlan();
         } catch (e) {
-            xlStatus('ERROR: ' + e.message, 'bad');
+            if (xlStaleError(e)) {
+                xlStatus('⚠ The file changed while it was open. Close it in Excel, then press "Write into the file" again.', 'bad');
+            } else {
+                xlStatus('⚠ Could not write into the file — ' + String(e.message || e).slice(0, 140), 'bad');
+            }
         }
     }
     function xlDownload() {
@@ -2010,7 +2080,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
             return {
                 k: [log.date, log.shift, it.name].join('|'),
                 d: log.date, s: log.shift, n: it.name, u: unit,
-                q: it.qty || '', t: it.truck || '', r: it.trader || '',
+                q: it.logQty || it.qty || '', t: it.truck || '', r: it.trader || '',
                 g: samples, a: avg, x: 'Approved', c: '',
                 ts: Date.now()
             };
