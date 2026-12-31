@@ -1758,6 +1758,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
     }
     /* the browser tells us the file changed under us with a raw DOM error - catch it,
        read the file again and write once more; if it still fails, say it in plain words */
+    let xlLastCommit = false;      /* did the rows actually reach the file? */
     function xlStaleError(e) {
         const m = String((e && (e.message || e.name)) || '');
         return /state cached in an interface object|InvalidStateError|state had changed/i.test(m);
@@ -1840,8 +1841,16 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         if (xlHandle) {
             const w = await xlHandle.createWritable();
             await w.write(buf);
-            await w.close();
-            xlStatus('✅ ' + done.join(' · ') + ' — "' + xlName + '" was updated in place (no download).');
+            xlLastCommit = true;                 /* from here the rows ARE in his file */
+            let closeErr = null;
+            try { await w.close(); } catch (e) { closeErr = e; }   /* a failed close must not undo a good write */
+            if (closeErr) {
+                /* the phone's WebView drops the connection to the file after a write */
+                xlHandle = null;
+                xlStatus('✅ ' + done.join(' · ') + ' — "' + xlName + '" was updated. The link to the file has ended on this device, so press "Open my file & write into it" again before the next write.', 'ok');
+            } else {
+                xlStatus('✅ ' + done.join(' · ') + ' — "' + xlName + '" was updated in place (no download).');
+            }
         } else {
             xlDownload();
             xlStatus('✅ ' + done.join(' · ') + ' — the updated file is ready below.');
@@ -1850,17 +1859,20 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
     }
     async function xlWrite() {
         if (!xlBook) { xlStatus('Open your Excel file first.', 'bad'); return; }
+        xlLastCommit = false;
         try {
             try {
                 await xlWriteRun(false);
             } catch (e) {
-                if (!xlStaleError(e)) throw e;
-                xlStatus('The file changed while it was open — reading it again and writing once more…');
+                if (!xlStaleError(e) || xlLastCommit) throw e;      /* never write twice after a good write */
+                xlStatus('Reconnecting to the file and writing again…');
                 await xlWriteRun(true);
             }
         } catch (e) {
             if (xlStaleError(e)) {
-                xlStatus('⚠ The file changed while it was open. Close it in Excel, then press "Write into the file" again.', 'bad');
+                /* the handle we hold is no good any more - say so instead of guessing */
+                xlHandle = null;
+                xlStatus('⚠ Nothing was written: this device lost its link to the file. Press "Open my file & write into it" again — that reconnects and writes in one go.', 'bad');
             } else {
                 xlStatus('⚠ Could not write into the file — ' + String(e.message || e).slice(0, 140), 'bad');
             }
