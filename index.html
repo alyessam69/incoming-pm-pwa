@@ -67,6 +67,16 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
     .btn-main { background:var(--accent); color:#fff; border:0; border-radius:10px; padding:12px; width:100%; font-size:15px; font-weight:700; }
     .btn-main:disabled { opacity:.5; }
 
+    #inc-acc > summary { list-style:none; cursor:pointer; display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
+    #inc-acc > summary::-webkit-details-marker { display:none; }
+    #inc-acc > summary::before { content:'▸'; color:var(--blue-link); font-size:13px; }
+    #inc-acc[open] > summary::before { content:'▾'; }
+    #inc-acc > summary .acc-title { font-size:16px; font-weight:700; color:var(--blue-link); }
+    .acc-sum { font-size:12px; color:var(--muted); }
+    .acc-body { margin-top:8px; }
+    .filters { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:6px; }
+    .item .body { flex:1; min-width:0; }
+    .item .tg { font-size:11px; color:var(--muted); margin-top:2px; }
     #item-search { width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:8px; font:inherit; font-size:14px; background:var(--field); color:var(--ink); margin-bottom:6px; }
     .search-note { font-size:11.5px; color:var(--muted); margin:0 0 6px; }
     .empty { padding:12px; border:1px dashed var(--line); border-radius:10px; font-size:13px; color:var(--muted); }
@@ -133,26 +143,37 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
 <main>
 
     <section class="card">
-        <h2>1 · Incoming Selection</h2>
-        <p class="sub">Tap the materials received today. Wrapper / Stiffener get GSM tables.</p>
-        <div class="toolbar">
-            <button class="btn" onclick="selectAll(true)">Select all</button>
-            <button class="btn" onclick="selectAll(false)">Clear</button>
-        </div>
-        <input type="search" id="item-search" placeholder="Search a material — the first letters are enough…" autocomplete="off" oninput="PM.search(this.value)">
-        <div class="search-note" id="search-note"></div>
-        <div id="items"></div>
+        <details id="inc-acc">
+            <summary>
+                <span class="acc-title">1 · Incoming Selection</span>
+                <span class="acc-sum" id="inc-sum"></span>
+            </summary>
+            <div class="acc-body">
+                <p class="sub">Tap the materials received today. Wrapper / Stiffener get GSM tables.</p>
+                <div class="toolbar">
+                    <button class="btn" onclick="selectAll(true)">Select all</button>
+                    <button class="btn" onclick="selectAll(false)">Clear</button>
+                </div>
+                <input type="search" id="item-search" placeholder="Search a name or a keyword — wrapper, riopack, carton…" autocomplete="off" oninput="PM.search(this.value)">
+                <div class="filters">
+                    <select id="f-type" onchange="PM.filter('type', this.value)"></select>
+                    <select id="f-sup" onchange="PM.filter('sup', this.value)"></select>
+                </div>
+                <div class="search-note" id="search-note"></div>
+                <div id="items"></div>
 
-        <div class="add-row">
-            <input type="text" id="add-name" placeholder="Add another item (name)…">
-            <select id="add-type">
-                <option value="">Other (no GSM)</option>
-                <option value="wrap">Wrapper (GSM table)</option>
-                <option value="stiff">Stiffener (GSM table)</option>
-            </select>
-            <button class="btn" onclick="addItem()">＋ Add</button>
-        </div>
-        <div class="store-note" id="store-note"></div>
+                <div class="add-row">
+                    <input type="text" id="add-name" placeholder="Add another item (name)…">
+                    <select id="add-type">
+                        <option value="">Other (no GSM)</option>
+                        <option value="wrap">Wrapper (GSM table)</option>
+                        <option value="stiff">Stiffener (GSM table)</option>
+                    </select>
+                    <button class="btn" onclick="addItem()">＋ Add</button>
+                </div>
+                <div class="store-note" id="store-note"></div>
+            </div>
+        </details>
     </section>
 
     <section class="card" id="gsm-section" style="display:none;">
@@ -467,6 +488,134 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         { id:122, name:'WRAPPER SOAP_EVA GOLD 70G',  gsm:'wrap', variant:'v122' },
         { id:123, name:'WRAPPER_SAVANNAH M ROSE BLOSOM&BERY_70GM',  gsm:'wrap', variant:'v123' },
     ];
+    /* type + supplier keywords, per item id: the search matches them and the two filters use them */
+    const TAGS = {
+        1: ['wrapper','riopack'],
+        2: ['paper','stiffener','riopack'],
+        3: ['carton','riopack'],
+        4: ['bopp','wrapper','riopack'],
+        5: ['carton','finepac'],
+        6: ['paper','stiffener','riopack'],
+        7: ['carton'],
+        8: ['carton','riopack'],
+        9: ['carton','universal'],
+        10: ['chemical','arab association'],
+        11: ['shrink','plastic','riopack'],
+        12: ['carton','new pressdan'],
+        13: ['wrapper'],
+        14: ['chemical','galaxy'],
+        15: ['carton','riopack'],
+        16: ['pallet','first wood'],
+        17: ['carton','elshorouk'],
+        18: ['bopp','wrapper','riopack'],
+        19: ['chemical','egyptian saudi'],
+        20: ['chemical','target chemicals'],
+        21: ['carton','universal'],
+        22: ['chemical','egyptian saudi'],
+        23: ['chemical','modern canal'],
+        24: ['wrapper','paper','riopack'],
+        25: ['chemical','reda chem'],
+        26: ['wrapper','paper','riopack'],
+        27: ['carton','riopack'],
+        28: ['wrapper','riopack'],
+        29: ['wrapper','riopack'],
+        30: ['perfume','firmenich'],
+        31: ['carton','new pressdan'],
+        32: ['carton','finepac'],
+        33: ['wrapper'],
+        34: ['wrapper','riopack'],
+        35: ['wrapper','riopack'],
+        36: ['wrapper','riopack'],
+        37: ['bopp','wrapper','riopack'],
+        38: ['ink','delta engineering'],
+        39: ['ink','delta engineering'],
+        40: ['wrapper','paper','riopack'],
+        41: ['plastic','united engineers'],
+        42: ['carton','universal'],
+        43: ['carton','universal'],
+        44: ['ink','delta engineering'],
+        45: ['chemical','xtreme blue'],
+        46: ['carton','riopack'],
+        47: ['wrapper'],
+        48: ['bopp','wrapper','riopack'],
+        49: ['bopp','wrapper','riopack'],
+        50: ['bopp','wrapper','riopack'],
+        51: ['bopp','wrapper','riopack'],
+        52: ['bopp','wrapper','riopack'],
+        53: ['carton','finepac'],
+        54: ['carton','finepac'],
+        55: ['carton','finepac'],
+        56: ['wrapper','paper'],
+        57: ['wrapper','paper'],
+        58: ['wrapper','paper','riopack'],
+        59: ['perfume','givaudan'],
+        60: ['shrink','plastic','el taisser'],
+        61: ['plastic','kanpur'],
+        62: ['carton','riopack'],
+        63: ['carton','new pressdan'],
+        64: ['carton','new pressdan'],
+        65: ['carton','finepac'],
+        66: ['carton','finepac'],
+        67: ['carton','finepac'],
+        68: ['carton','finepac'],
+        69: ['carton','finepac'],
+        70: ['wrapper','riopack'],
+        71: ['wrapper','riopack'],
+        72: ['wrapper','riopack'],
+        73: ['wrapper'],
+        74: ['wrapper','riopack'],
+        75: ['plastic','universal'],
+        76: ['bopp','wrapper','riopack'],
+        77: ['bopp','wrapper','riopack'],
+        78: ['bopp','wrapper','riopack'],
+        79: ['bopp','wrapper','riopack'],
+        80: ['carton','partition','finepac'],
+        81: ['carton','partition','finepac'],
+        82: ['carton','partition','finepac'],
+        83: ['carton','partition','finepac'],
+        84: ['carton','finepac'],
+        85: ['carton','finepac'],
+        86: ['carton','finepac'],
+        87: ['carton','finepac'],
+        88: ['chemical','devarsons'],
+        89: ['perfume','givaudan'],
+        90: ['chemical','univar'],
+        91: ['chemical','devarsons'],
+        92: ['chemical','devarsons'],
+        93: ['chemical','al-waseet'],
+        94: ['paper'],
+        95: ['stiffener'],
+        96: ['chemical','oleo misr'],
+        97: ['paper','riopack'],
+        98: ['wrapper','paper','riopack'],
+        99: ['wrapper','paper'],
+        100: ['wrapper','paper','riopack'],
+        101: ['wrapper','paper'],
+        102: ['perfume','firmenich'],
+        103: ['perfume','givaudan'],
+        104: ['perfume','givaudan'],
+        105: ['shrink','plastic','riopack'],
+        106: ['shrink','plastic','riopack'],
+        107: ['shrink','plastic','riopack'],
+        108: ['shrink','plastic','riopack'],
+        109: ['chemical','univar'],
+        110: ['plastic','prima pens'],
+        111: ['carton','finepac'],
+        112: ['chemical','galaxy'],
+        113: ['chemical','arabic center'],
+        114: ['wrapper'],
+        115: ['wrapper'],
+        116: ['wrapper'],
+        117: ['wrapper'],
+        118: ['wrapper'],
+        119: ['wrapper'],
+        120: ['wrapper'],
+        121: ['wrapper'],
+        122: ['wrapper'],
+        123: ['wrapper'],
+    };
+    const TYPE_LABEL = { wrapper:'Wrapper', bopp:'BOPP', paper:'Paper', stiffener:'Stiffener', carton:'Carton', partition:'Partition', shrink:'Shrink film', pallet:'Pallet', perfume:'Perfume', chemical:'Chemical', ink:'Ink & solvent', plastic:'Plastic' };
+    const tagOf = it => TAGS[it.id] || [];
     const SIZES = [20,25,35,40,50,65,75,80,100];
     const SPREAD = 0.2, PER_ROW = 6, MAX_PALLETS = 10;
 
@@ -518,31 +667,64 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
     function regenItem(it) { for (let p = 0; p < it.pals.length; p++) regenRow(it, p); }
 
     // ---------- Rendering: item list ----------
-    let itemFilter = '';
+    let itemFilter = '', typeFilter = '', supFilter = '';
+    const haystack = it => (it.name + ' ' + tagOf(it).join(' ')).toUpperCase();
     function matchRank(it, q) {
         if (!q) return 0;
         const n = it.name.toUpperCase();
-        if (n.startsWith(q)) return 1;      /* first letters of the name */
-        if (n.includes(q)) return 2;        /* anywhere inside it */
-        return it.sel ? 3 : 0;              /* ticked but not matching: still shown, after the matches */
+        if (n.startsWith(q)) return 1;              /* first letters of the name */
+        if (haystack(it).includes(q)) return 2;     /* anywhere in the name or in its keywords */
+        return it.sel ? 3 : 0;                      /* ticked but not matching: still shown, after the matches */
+    }
+    function passes(it) {
+        const tg = tagOf(it);
+        if (typeFilter && !tg.includes(typeFilter)) return false;
+        if (supFilter && !tg.includes(supFilter)) return false;
+        return true;
     }
     function visibleItems() {
         const q = itemFilter.trim().toUpperCase();
-        const rows = ITEMS.map((it, i) => ({ it, i, r: matchRank(it, q) }));
-        if (!q) return rows;
-        return rows.filter(x => x.r > 0).sort((a, b) => a.r - b.r || a.i - b.i);
+        const filtering = !!(q || typeFilter || supFilter);
+        const rows = [];
+        ITEMS.forEach((it, i) => {
+            const r = matchRank(it, q);
+            if (passes(it) && (!q || r > 0)) rows.push({ it, i, r: r, ok: true });
+            else if (filtering && it.sel) rows.push({ it, i, r: 3, ok: false });   /* ticked: keep it in view */
+        });
+        rows.sort((a, b) => (a.ok === b.ok ? 0 : a.ok ? -1 : 1) || (a.r - b.r) || (a.i - b.i));
+        return rows;
+    }
+    function tagLine(it) {
+        const tg = tagOf(it);
+        const t = tg.filter(x => TYPE_LABEL[x]).map(x => TYPE_LABEL[x]).join(', ');
+        const s = tg.filter(x => !TYPE_LABEL[x]).map(x => x.toUpperCase()).join(', ');
+        return [t, s].filter(Boolean).join(' · ') || 'added by you';
+    }
+    function buildFilters() {
+        const ts = new Set(), ss = new Set();
+        ITEMS.forEach(it => tagOf(it).forEach(k => (TYPE_LABEL[k] ? ts : ss).add(k)));
+        const ft = $('f-type'), fs = $('f-sup');
+        if (ft) ft.innerHTML = '<option value="">All types</option>' + [...ts].map(k => `<option value="${k}">${esc(TYPE_LABEL[k])}</option>`).join('');
+        if (fs) fs.innerHTML = '<option value="">All suppliers</option>' + [...ss].sort().map(k => `<option value="${k}">${esc(k.toUpperCase())}</option>`).join('');
     }
     function renderItems() {
-        const rows = visibleItems(), q = itemFilter.trim(), note = $('search-note');
-        if (note) note.textContent = q ? `${rows.length} of ${ITEMS.length} shown — Select all / Clear apply to these` : '';
+        const rows = visibleItems();
+        const filtering = !!(itemFilter.trim() || typeFilter || supFilter);
+        const note = $('search-note');
+        if (note) note.textContent = filtering ? `${rows.length} of ${ITEMS.length} shown — Select all / Clear apply to these` : '';
+        const sum = $('inc-sum');
+        if (sum) sum.textContent = `${ITEMS.filter(it => it.sel).length} selected · ${ITEMS.length} materials`;
         if (!rows.length) {
-            $('items').innerHTML = '<div class="empty">No material with that name. Clear the box to see the full list.</div>';
+            $('items').innerHTML = '<div class="empty">Nothing matches. Clear the search and the two filters to see the full list.</div>';
             return;
         }
         $('items').innerHTML = rows.map(({ it, i }) => `
             <label class="item ${it.sel ? 'on' : ''}">
                 <input type="checkbox" ${it.sel ? 'checked' : ''} onchange="PM.toggle(${it.id}, this.checked)">
-                <div class="nm">${i + 1}- ${esc(it.name)}${it.gsm ? '<span class="badge">GSM table</span>' : ''}</div>
+                <div class="body">
+                    <div class="nm">${i + 1}- ${esc(it.name)}${it.gsm ? '<span class="badge">GSM table</span>' : ''}</div>
+                    <div class="tg">${esc(tagLine(it))}</div>
+                </div>
                 ${it.custom ? `<button class="del" title="Remove" onclick="event.preventDefault();event.stopPropagation();PM.remove(${it.id})">✕</button>` : ''}
             </label>`).join('');
     }
@@ -1072,6 +1254,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
             it.addingTrader = false; renderIncoming(); renderIncPreview();
         },
         search(v) { itemFilter = v || ''; renderItems(); },
+        filter(k, v) { if (k === 'type') typeFilter = v || ''; else supFilter = v || ''; renderItems(); },
         size(v) { sizePct = v; renderChips(); renderGen(); renderPreview(); },
         async cloudPull() {
             cloudStatus('⬇️ Pulling…');
@@ -1153,6 +1336,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
             : '⚠ Saving is not available here — open the file directly in Chrome (not the in-app preview) to keep added items.';
     }
     loadCustom();
+    buildFilters();
 
     // ---------- Dark mode ----------
     function applyTheme(t) {
