@@ -240,6 +240,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
             <button class="btn-main" id="xl-openwrite-btn" onclick="PM.xlOpenWrite()">📥 Open my file &amp; write into it</button>
             <button class="btn" onclick="PM.xlOpen()">📂 Open my Excel file</button>
             <button class="btn" id="xl-write-btn" onclick="PM.xlWrite()" disabled>✍️ Write into the file</button>
+            <button class="btn" id="xl-save-btn" onclick="PM.xlDownload()" style="display:none">⬇️ Save the updated workbook (a copy you can open from Files)</button>
         </div>
         <div class="status" id="xl-status"></div>
         <div class="grid2">
@@ -1405,6 +1406,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
                 .catch(e => cloudStatus('🗑 The rows were cleared on this phone — the cloud failed: ' + e.message, 'bad'));
         },
         xlOpen() { xlOpen(); },
+        xlDownload() { xlDownload(); },
         xlOpenWrite() { xlOpenWrite(); },
         xlWrite() { xlWrite(); },
     };
@@ -1565,7 +1567,8 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         }
         return { inScore: inScore, gsmScore: gsmScore };
     }
-    function xlPickSheets(book) {
+    function xlInWebView() { try { return /;\s*wv\b/.test(navigator.userAgent) || /\) AppleWebKit.*\) Mobile/.test(navigator.userAgent) && !/Chrome\/\d+/.test(navigator.userAgent); } catch (e) { return false; } }
+    function xlPickSheets(book, silent) {
         const typedIn = ($('xl-sheet-in').value || '').trim();
         const typedGsm = ($('xl-sheet-gsm').value || '').trim();
         let wsIn = typedIn ? book.getWorksheet(typedIn) : null;
@@ -1581,8 +1584,10 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         const better = (a, b) => (a.year !== b.year) ? (a.year > b.year) : (a.rows > b.rows);
         if (!wsIn) { let best = null; cands.forEach(c => { if (c.i >= 5 && (!best || better(c, best))) best = c; }); if (best) wsIn = best.ws; }
         if (!wsGsm) { let best = null; cands.forEach(c => { if (c.g >= 4 && c.ws !== wsIn && (!best || better(c, best))) best = c; }); if (best) wsGsm = best.ws; }
-        if (wsIn) $('xl-sheet-in').value = wsIn.name;
-        if (wsGsm) $('xl-sheet-gsm').value = wsGsm.name;
+        if (!silent) {
+            if (wsIn) $('xl-sheet-in').value = wsIn.name;
+            if (wsGsm) $('xl-sheet-gsm').value = wsGsm.name;
+        }
         return { wsIn: wsIn, wsGsm: wsGsm, names: names };
     }
     function xlPlan() {
@@ -1660,7 +1665,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
             xlBook = await new ExcelJS.Workbook().xlsx.load(await file.arrayBuffer());
             const note = $('xl-note');
             if (note) note.textContent = xlHandle
-                ? '🔒 The file stays open on this device — the export writes into it directly, no download. Keep this tab open and you can write again any time.'
+                ? '🔒 The app writes into the file you picked, then opens it again to check the rows are really there. If this phone cannot write into the file in place, use "⬇️ Save the updated workbook" — you get the same file with the rows inside, named "… - updated.xlsx".'
                 : '⚠ This browser cannot write into the file in place. Use Chrome or Edge on the computer for that — here you get the updated file to replace the old one.';
             xlFresh = true;
             xlPlan();
@@ -1779,7 +1784,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         const picked = xlPickSheets(book);
         const wsIn = picked.wsIn, wsGsm = picked.wsGsm;
         if (!wsIn && !wsGsm) throw new Error('no sheet in this file looks like the log — it has: ' + picked.names.join(' · '));
-        const done = [];
+        const done = [], wrote = { inc: [], gsm: [] };
         if (wsIn && d.inc.length) {
             let r = xlNextRow(wsIn, 1, 13);
             const start = r;
@@ -1802,6 +1807,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
                     cell.style = st;                     /* the clean format of the sheet */
                 }
                 if (tmplIn.height) wsIn.getRow(r).height = tmplIn.height;
+                wrote.inc.push({ row: r, name: row[2] });
                 r++;
             });
             done.push('📥 ' + d.inc.length + ' row(s) → ' + wsIn.name + ' row ' + start);
@@ -1832,30 +1838,59 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
                     ac.value = { formula: 'AVERAGE(' + xlCol(2 + 5) + r + ':' + xlCol(2 + 10) + r + ')' };
                 } else { const an = xlNum(row[11]); ac.value = (an === '' ? null : xl2dec(an)); }
                 if (tmplG.height) wsGsm.getRow(r).height = tmplG.height;
+                wrote.gsm.push({ row: r, name: row[2] });
                 r++;
             });
             done.push('📤 ' + d.log.length + ' row(s) → ' + wsGsm.name + ' row ' + start);
         }
         const buf = await book.xlsx.writeBuffer();
         xlBook = book; xlOut = buf;
+        const sb = $('xl-save-btn'); if (sb) sb.style.display = '';
         if (xlHandle) {
-            const w = await xlHandle.createWritable();
+            const handle = xlHandle;
+            const w = await handle.createWritable();
             await w.write(buf);
             xlLastCommit = true;                 /* from here the rows ARE in his file */
             let closeErr = null;
             try { await w.close(); } catch (e) { closeErr = e; }   /* a failed close must not undo a good write */
-            if (closeErr) {
-                /* the phone's WebView drops the connection to the file after a write */
-                xlHandle = null;
-                xlStatus('✅ ' + done.join(' · ') + ' — "' + xlName + '" was updated. The link to the file has ended on this device, so press "Open my file & write into it" again before the next write.', 'ok');
+
+            /* never say "saved" on trust: open the same file again and look for the rows */
+            xlStatus('Checking the file…');
+            const check = await xlReadBack(ExcelJS, handle, wrote);
+            if (check.ok === true) {
+                xlStatus('✅ Confirmed in the file: ' + done.join(' · ') + ' — opened it again and the rows are there.', 'ok');
+            } else if (check.ok === false) {
+                xlStatus('⚠ Not saved into your file: the rows are not in it when the app opens it again. Tap "⬇️ Save the updated workbook" — you get "' + xlCopyName() + '" with the rows inside; open that from Files and keep it as your workbook.', 'bad');
             } else {
-                xlStatus('✅ ' + done.join(' · ') + ' — "' + xlName + '" was updated in place (no download).');
+                xlHandle = null;
+                xlStatus('⚠ Not confirmed: the app cannot open the file again to check the rows, so it will not claim they are there. Tap "⬇️ Save the updated workbook" — you get "' + xlCopyName() + '" with the rows inside.', 'bad');
             }
+            if (closeErr) xlHandle = null;       /* the phone drops the handle after a write */
         } else {
             xlDownload();
             xlStatus('✅ ' + done.join(' · ') + ' — the updated file is ready below.');
         }
         xlPlan();
+    }
+    /* open the same file again through the picker's handle and look for the rows we just
+       wrote - this is what decides between "saved" and "not saved" on a phone */
+    async function xlReadBack(ExcelJS, handle, wrote) {
+        const norm = v => String(v === null || v === undefined ? '' : v).trim().toLowerCase();
+        for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+                if (attempt) await new Promise(r => setTimeout(r, 250));
+                const f = await handle.getFile();
+                const b = await new ExcelJS.Workbook().xlsx.load(await f.arrayBuffer());
+                const p = xlPickSheets(b, true);
+                const okInc = wrote.inc.every(w => p.wsIn && norm(p.wsIn.getCell(w.row, 3).value) === norm(w.name));
+                const okGsm = wrote.gsm.every(w => p.wsGsm && norm(p.wsGsm.getCell(w.row, 4).value) === norm(w.name));
+                if (okInc && okGsm) return { ok: true };
+                if (attempt) return { ok: false };
+            } catch (e) {
+                if (attempt) return { ok: null, why: e && e.message };
+            }
+        }
+        return { ok: null };
     }
     async function xlWrite() {
         if (!xlBook) { xlStatus('Open your Excel file first.', 'bad'); return; }
@@ -1878,12 +1913,17 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
             }
         }
     }
+    function xlCopyName() {
+        const n = String(xlName || 'workbook.xlsx');
+        return n.replace(/\.xlsx$/i, '') + ' - updated.xlsx';
+    }
     function xlDownload() {
         if (!xlOut) return;
+        const sb = $('xl-save-btn'); if (sb) sb.style.display = '';
         const blob = new Blob([xlOut], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
-        a.download = xlName || 'workbook.xlsx';
+        a.download = xlCopyName();
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(a.href), 8000);
     }
