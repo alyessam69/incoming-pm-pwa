@@ -958,12 +958,20 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
 
     // ---------- Excel log table (same layout/format as the register sheet) ----------
     const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    const log = { date: todayISO(), shift: 'B', header: false, avg: true };
-    try { const sh = localStorage.getItem('ipm-shift'); if (sh) log.shift = sh; } catch (e) {}
-    function todayISO() {
-        const d = new Date();
+    /* the shift letter follows the clock: A 08-15, B 16-23, C 00-07 */
+    function shiftFor(d) { const h = d.getHours(); return (h >= 8 && h < 16) ? 'A' : (h >= 16) ? 'B' : 'C'; }
+    const log = { date: '', shift: '', header: false, avg: true };
+    (function autoShiftAndDate() {
+        const now = new Date();
+        log.shift = shiftFor(now);
+        const d = new Date(now);
+        if (log.shift === 'C') d.setDate(d.getDate() - 1);   /* shift C belongs to the day before, same as the shift app */
+        log.date = isoOf(d);
+    })();
+    function isoOf(d) {
         return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
     }
+    function todayISO() { return isoOf(new Date()); }
     function excelSerial(iso) {
         const [y, m, d] = iso.split('-').map(Number);
         return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 86400000);
@@ -1360,6 +1368,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         search(v) { itemFilter = v || ''; renderItems(); },
         filter(k, v) { if (k === 'type') typeFilter = v || ''; else supFilter = v || ''; renderItems(); },
         truckPick(id, t) { find(id).truck = t; renderIncoming(); renderIncPreview(); renderLogPreview(); },
+        shiftFor(d) { return shiftFor(d); },
         logFilter(k, v) {
             if (k === 'q') logFilter = v || '';
             else if (k === 'type') logType = v || '';
@@ -1494,13 +1503,19 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         const n = parseFloat(s.replace(/,/g, ''));
         return isNaN(n) ? s : n;
     }
+    /* the date goes in as a plain Excel serial (an integer), never as a JS Date:
+       a Date carries this device's timezone and Excel would show the day before */
     function xlDate(v) {
         const s = String(v === undefined || v === null ? '' : v).trim();
         const m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
         if (!m) return null;
         let y = +m[3]; if (y < 100) y += 2000;
-        const d = new Date(y, +m[2] - 1, +m[1]);
-        return isNaN(d.getTime()) ? null : d;
+        const dd = +m[1], mm = +m[2];
+        if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return null;
+        const t = Date.UTC(y, mm - 1, dd);
+        const chk = new Date(t);
+        if (chk.getUTCDate() !== dd || chk.getUTCMonth() !== mm - 1) return null;   /* 31/02 and the like */
+        return Math.round((t - Date.UTC(1899, 11, 30)) / 86400000);
     }
     function xlNextRow(ws, c1, c2) {
         let last = 1;
@@ -1885,8 +1900,9 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
     }
     function applyState(st) {
         if (!st) return false;
+        const autoDate = log.date;
         if (st.date) log.date = st.date;
-        if (st.shift) log.shift = st.shift;
+        if (st.shift && st.date === autoDate) log.shift = st.shift;   /* a shift picked today stays; a new day takes the clock */
         if (st.size) sizePct = st.size;
         (st.customItems || []).forEach(o => {
             if (!o || !o.name || ITEMS.some(it => it.name === o.name)) return;
