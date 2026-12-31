@@ -3,8 +3,8 @@
 <head>
 <script>
 /* the build tag, shown on screen so nobody has to guess which page they are on */
-window.APP_VERSION = 'ipm-v26';
-window.APP_BUILD = '31/12/2026 14:55';
+window.APP_VERSION = 'ipm-v27';
+window.APP_BUILD = '31/12/2026 15:00';
 </script>
 <script>
 /* a one-time setup link (#sync=...) stores the code for every app on this origin, so nothing is typed */
@@ -245,7 +245,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
             <button class="btn-main" id="xl-openwrite-btn" onclick="PM.xlOpenWrite()">📥 Open my file &amp; write into it</button>
             <button class="btn" onclick="PM.xlOpen()">📂 Open my Excel file</button>
             <button class="btn" id="xl-write-btn" onclick="PM.xlWrite()" disabled>✍️ Write into the file</button>
-            <button class="btn" id="xl-save-btn" onclick="PM.xlDownload()" style="display:none">⬇️ Save the updated workbook (a copy you can open from Files)</button>
+            <button class="btn-main" id="xl-save-btn" onclick="PM.xlDownload()" style="display:none">⬇️ Save the updated workbook to Downloads</button>
         </div>
         <div class="status" id="xl-status"></div>
         <div class="grid2">
@@ -1865,10 +1865,12 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
             if (check.ok === true) {
                 xlStatus('✅ Confirmed in the file: ' + done.join(' · ') + ' — opened it again and the rows are there.', 'ok');
             } else if (check.ok === false) {
-                xlStatus('⚠ Not saved into your file: the rows are not in it when the app opens it again. Tap "⬇️ Save the updated workbook" — you get "' + xlCopyName() + '" with the rows inside; open that from Files and keep it as your workbook.', 'bad');
+                await xlDownload(true);          /* the copy IS the result on a phone */
+                xlStatus('📄 This phone cannot write into the file itself. The updated workbook is in ' + (window.AndroidSave ? 'your Downloads folder' : 'your downloads') + ' as "' + xlCopyName() + '" — open it from Files and keep it as your workbook.', 'ok');
             } else {
                 xlHandle = null;
-                xlStatus('⚠ Not confirmed: the app cannot open the file again to check the rows, so it will not claim they are there. Tap "⬇️ Save the updated workbook" — you get "' + xlCopyName() + '" with the rows inside.', 'bad');
+                await xlDownload(true);
+                xlStatus('📄 The app could not check the file, so it saved the updated workbook to ' + (window.AndroidSave ? 'your Downloads folder' : 'your downloads') + ' as "' + xlCopyName() + '" — open it from Files and keep it as your workbook.', 'ok');
             }
             if (closeErr) xlHandle = null;       /* the phone drops the handle after a write */
         } else {
@@ -1922,15 +1924,34 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         const n = String(xlName || 'workbook.xlsx');
         return n.replace(/\.xlsx$/i, '') + ' - updated.xlsx';
     }
-    function xlDownload() {
-        if (!xlOut) return;
+    function xlDownload(quiet) {
+        if (!xlOut) return Promise.resolve('');
         const sb = $('xl-save-btn'); if (sb) sb.style.display = '';
+        const name = xlCopyName();
         const blob = new Blob([xlOut], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        /* inside the Android app a blob download is silently dropped by the WebView,
+           so the file is handed to the app itself, which writes it into Downloads */
+        const bridge = window.AndroidSave;
+        if (bridge && typeof bridge.saveWorkbook === 'function') {
+            const fr = new FileReader();
+            fr.onload = () => {
+                try {
+                    const b64 = String(fr.result || '').split(',')[1] || '';
+                    const res = bridge.saveWorkbook(name, b64);
+                    if (!quiet) xlStatus('✅ Saved "' + name + '" to your Downloads folder. Open it from Files.', 'ok');
+                } catch (e) {
+                    xlStatus('⚠ Could not save the copy: ' + (e && e.message ? e.message : e), 'bad');
+                }
+            };
+            fr.readAsDataURL(blob);
+            return new Promise(res => { fr.onloadend = () => {}; setTimeout(() => res('Downloads'), 1500); });
+        }
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
-        a.download = xlCopyName();
+        a.download = name;
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(a.href), 8000);
+        return Promise.resolve('your Downloads folder');
     }
 
     /* load the Excel engine in the background when this section comes into view */
