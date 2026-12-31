@@ -3,8 +3,8 @@
 <head>
 <script>
 /* the build tag, shown on screen so nobody has to guess which page they are on */
-window.APP_VERSION = 'ipm-v27';
-window.APP_BUILD = '31/12/2026 15:00';
+window.APP_VERSION = 'ipm-v28';
+window.APP_BUILD = '31/12/2026 15:03';
 </script>
 <script>
 /* a one-time setup link (#sync=...) stores the code for every app on this origin, so nothing is typed */
@@ -1866,11 +1866,11 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
                 xlStatus('✅ Confirmed in the file: ' + done.join(' · ') + ' — opened it again and the rows are there.', 'ok');
             } else if (check.ok === false) {
                 await xlDownload(true);          /* the copy IS the result on a phone */
-                xlStatus('📄 This phone cannot write into the file itself. The updated workbook is in ' + (window.AndroidSave ? 'your Downloads folder' : 'your downloads') + ' as "' + xlCopyName() + '" — open it from Files and keep it as your workbook.', 'ok');
+                xlStatus('📄 The app saved the updated workbook as "' + xlCopyName() + '". Keep that file as your workbook.', 'ok');
             } else {
                 xlHandle = null;
                 await xlDownload(true);
-                xlStatus('📄 The app could not check the file, so it saved the updated workbook to ' + (window.AndroidSave ? 'your Downloads folder' : 'your downloads') + ' as "' + xlCopyName() + '" — open it from Files and keep it as your workbook.', 'ok');
+                xlStatus('📄 The app could not confirm the file, so it saved the updated workbook as "' + xlCopyName() + '". Open it from Files and keep it as your workbook.', 'ok');
             }
             if (closeErr) xlHandle = null;       /* the phone drops the handle after a write */
         } else {
@@ -1929,23 +1929,9 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         const sb = $('xl-save-btn'); if (sb) sb.style.display = '';
         const name = xlCopyName();
         const blob = new Blob([xlOut], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-        /* inside the Android app a blob download is silently dropped by the WebView,
-           so the file is handed to the app itself, which writes it into Downloads */
-        const bridge = window.AndroidSave;
-        if (bridge && typeof bridge.saveWorkbook === 'function') {
-            const fr = new FileReader();
-            fr.onload = () => {
-                try {
-                    const b64 = String(fr.result || '').split(',')[1] || '';
-                    const res = bridge.saveWorkbook(name, b64);
-                    if (!quiet) xlStatus('✅ Saved "' + name + '" to your Downloads folder. Open it from Files.', 'ok');
-                } catch (e) {
-                    xlStatus('⚠ Could not save the copy: ' + (e && e.message ? e.message : e), 'bad');
-                }
-            };
-            fr.readAsDataURL(blob);
-            return new Promise(res => { fr.onloadend = () => {}; setTimeout(() => res('Downloads'), 1500); });
-        }
+        /* In the Android app assets/www/android-bridge.js (the same shim the Soap Log
+           app ships) intercepts this click and saves through the phone's own file
+           picker; in a browser it is an ordinary download. */
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
         a.download = name;
