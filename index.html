@@ -3,8 +3,8 @@
 <head>
 <script>
 /* the build tag, shown on screen so nobody has to guess which page they are on */
-window.APP_VERSION = 'ipm-v28';
-window.APP_BUILD = '31/12/2026 15:03';
+window.APP_VERSION = 'ipm-v29';
+window.APP_BUILD = '31/12/2026 15:10';
 </script>
 <script>
 /* a one-time setup link (#sync=...) stores the code for every app on this origin, so nothing is typed */
@@ -1756,6 +1756,16 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         return { cols: cols, height: hb || null, ref: rows[0] || 1 };
     }
     /* the clean style of one cell (the borders stay as the factory has them) */
+    /* the written cell takes the look of the cell right above it (the last real row):
+       same font, same fill, same four borders - the template is only the fallback */
+    function xlStyleAbove(ws, r, c, fallback) {
+        try {
+            const above = ws.getCell(r - 1, c);
+            const st = above && above.style ? JSON.parse(JSON.stringify(above.style)) : null;
+            if (st && (st.border || st.font || st.fill)) return xlCellStyle(st);
+        } catch (e) {}
+        return xlCellStyle(fallback);
+    }
     function xlCellStyle(t) {
         t = t || {};
         return {
@@ -1797,7 +1807,8 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
             d.inc.forEach(row => {
                 for (let i = 0; i < 13; i++) {
                     const cell = wsIn.getCell(r, 1 + i);
-                    const st = xlCellStyle(tmplIn.cols[1 + i]);   /* never a broken format */
+                    /* the row above is the truth: its font, its fill and all four borders */
+                    const st = xlStyleAbove(wsIn, r, 1 + i, tmplIn.cols[1 + i]);
                     const v = row[i] === undefined ? '' : row[i];
                     if (i === 0) { const dd = xlDate(v); if (dd) { st.numFmt = 'dd/mm/yyyy'; cell.value = dd; } else cell.value = v === '' ? null : v; }
                     else if (i === 4) {                     /* the quantity - two decimals */
@@ -1824,7 +1835,7 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
             d.log.forEach(row => {
                 for (let i = 0; i < 12; i++) {
                     const cell = wsGsm.getCell(r, 2 + i);
-                    const st = xlCellStyle(tmplG.cols[2 + i]);   /* never a broken format */
+                    const st = xlStyleAbove(wsGsm, r, 2 + i, tmplG.cols[2 + i]);
                     const v = row[i] === undefined ? '' : row[i];
                     if (i === 3 || (i >= 5 && i <= 10)) {   /* the quantity + the 6 samples - two decimals */
                         const nv = xlNum(v);
@@ -1835,12 +1846,13 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
                     cell.style = st;
                 }
                 const ac = wsGsm.getCell(r, 13);
-                const ast = xlCellStyle(tmplG.cols[13]);
+                const ast = xlStyleAbove(wsGsm, r, 13, tmplG.cols[13]);
                 ast.numFmt = '0.00';
                 ac.style = ast;
-                const hasSamples = row.slice(5, 11).some(x => typeof xlNum(x) === 'number');
-                if (hasSamples) {
-                    ac.value = { formula: 'AVERAGE(' + xlCol(2 + 5) + r + ':' + xlCol(2 + 10) + r + ')' };
+                const nums = row.slice(5, 11).map(x => xlNum(x)).filter(v => typeof v === 'number');
+                if (nums.length) {
+                    const avg = Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 100) / 100;
+                    ac.value = { formula: 'AVERAGE(' + xlCol(2 + 5) + r + ':' + xlCol(2 + 10) + r + ')', result: avg };
                 } else { const an = xlNum(row[11]); ac.value = (an === '' ? null : xl2dec(an)); }
                 if (tmplG.height) wsGsm.getRow(r).height = tmplG.height;
                 wrote.gsm.push({ row: r, name: row[2] });
