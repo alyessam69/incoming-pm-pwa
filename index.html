@@ -208,6 +208,12 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
             <div><label class="lb">Shift</label>
                 <select id="log-shift" onchange="PM.log('shift', this.value)"><option>A</option><option>B</option><option>C</option></select></div>
         </div>
+        <input type="search" id="log-search" placeholder="Search this log — name or keyword" autocomplete="off" oninput="PM.logFilter('q', this.value)">
+        <div class="filters">
+            <select id="lf-type" onchange="PM.logFilter('type', this.value)"></select>
+            <select id="lf-sup" onchange="PM.logFilter('sup', this.value)"></select>
+        </div>
+        <div class="search-note" id="log-note"></div>
         <div id="inc-items"></div>
         <label class="chk"><input type="checkbox" id="inc-header" onchange="PM.incHeader(this.checked)"> Include header row</label>
         <div class="status" id="inc-note"></div>
@@ -616,6 +622,52 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
     };
     const TYPE_LABEL = { wrapper:'Wrapper', bopp:'BOPP', paper:'Paper', stiffener:'Stiffener', carton:'Carton', partition:'Partition', shrink:'Shrink film', pallet:'Pallet', perfume:'Perfume', chemical:'Chemical', ink:'Ink & solvent', plastic:'Plastic' };
     const tagOf = it => TAGS[it.id] || [];
+    /* the truck numbers each supplier actually uses, most frequent first, from RM&PM 2026 */
+    const TRUCKS = {
+        'al wataniya': ['5293/3621','5187/3964','9157/6995','4592/5294','3627/5293','5945/4592'],
+        'al-adawy': ['5493','4995','2451','8563'],
+        'al-waseet': ['3965'],
+        'arab association': ['1965/7384','9157/6995','4329/1586','3861/8633','4329/9325','3861/7161','7262/9325','7262/4382','8458/9165','7262/8243','5187/3964'],
+        'arihant flexi pack': ['5872'],
+        'delta engineering': ['1582','478','4359'],
+        'devarsons': ['8467'],
+        'eastern company': ['9217','6217'],
+        'egyptian saudi': ['9157/6995','3239','3861/7161','8633/3861','7348','6497','4329/1586','5269','3175','3257','3515','8633/3681'],
+        'egyptin petrochemicals': ['1586/4329'],
+        'el taisser': ['2658'],
+        'elshorouk': ['2791','1039','8596','7146','8253','1575','6853','1945','3548/5731','7981','1593','5896'],
+        'estc': ['3861/6833','2178'],
+        'finepac': ['6491/6957','5791/8543','3256/9734','2146/1058','2316/2928','3579/9178','2943/5217','2623/1469','6223/1469','8428','2551','7348'],
+        'firmenich': ['6861','8193/4626','6272','6281/8381','739'],
+        'first wood': ['7348','3298','9357','2395','2388'],
+        'galaxy': ['1049/8169','7459','1694','1791/14610','9853','9385/1542','9436/2959','5281/7186','7647/4293','8446/6864','2516','9748/1879'],
+        'givaudan': ['3756','5928'],
+        'imp': ['3783'],
+        'kanpur': ['9385/1542'],
+        'mbn': ['8387'],
+        'modern canal': ['2629','1358','8569','3569'],
+        'national': ['5293/4719'],
+        'new pressdan': ['1675/9641','3768','6241/6614','2928/2316','2986','2986/8263','7939/5781','2614/7684','5574/6315','1469/2623','9816/2516','2169/6658'],
+        'oleo misr': ['1549'],
+        'packaging solutions s.a.e': ['4639'],
+        'packman': ['3548','7358'],
+        'pacman': ['9574','7358','1621','8659','3827','9467','4639','4574','3896','8658','6585','3172'],
+        'prima pens': ['7576'],
+        'reda chem': ['6854'],
+        'riopack': ['6217','8436','9217','8428','2486','4152','4571','8692','3652','9436','6438','7296'],
+        'rock egypt': ['1649','7518/1649'],
+        'roha': ['8387','3458'],
+        'seco salt': ['9157/6995'],
+        'target chemicals': ['8317','7379','7927','6397','8136','1586','8971'],
+        'tcl sanmar chemicals': ['1586/4329'],
+        'the rock': ['9368/1783','7518/1649','7518','8243/7262','9245/6247','5278/5728','6872/6952','5187/3964'],
+        'the saudi egyptian company': ['4952'],
+        'united engineers': ['109','718'],
+        'universal': ['7186/5281','7186','4966/6833','3752/8729','4629/4197','5963/6710','6710','5281','4271/3621','9149/8679','4157/9627','7196/8679'],
+        'walys': ['1586/4329','9325','7443/6984','9325/7262','5293/3621','7518/1649','7262/8243','7262/1586','5187/3964','9157/6995'],
+        'water & environmental solutions': ['6914'],
+        'xtreme blue': ['3247','7569','8613'],
+    };
     /* strongest first, counted from the register sheets */
     const TYPE_ORDER = ['wrapper','carton','paper','stiffener','chemical','bopp','plastic','shrink','pallet','perfume','ink','partition'];
     const SUP_ORDER = ['riopack','finepac','new pressdan','universal','elshorouk','arab association','pacman','egyptian saudi','galaxy','the rock','al-adawy','al wataniya','walys','first wood','delta engineering','target chemicals','givaudan','firmenich','modern canal','estc','eastern company','xtreme blue','devarsons','united engineers','roha','el taisser','arihant flexi pack','kanpur','rock egypt','packman','univar','reda chem','oleo misr','mbn','water & environmental solutions','tcl sanmar chemicals','al-waseet','arabic center','truck from oil & fat','packaging solutions s.a.e','seco salt company','egyptin petrochemicals','imp','modern packaging company','the saudi egyptian company','prima pens','zaozhuang kairui water tre tment co., ltd.','national','seco salt'];
@@ -710,6 +762,9 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         const rank = (arr, k) => { const i = arr.indexOf(k); return i < 0 ? 999 : i; };
         if (ft) ft.innerHTML = '<option value="">All types</option>' + [...ts].sort((a, b) => rank(TYPE_ORDER, a) - rank(TYPE_ORDER, b)).map(k => `<option value="${k}">${esc(TYPE_LABEL[k])}</option>`).join('');
         if (fs) fs.innerHTML = '<option value="">All suppliers</option>' + [...ss].sort((a, b) => rank(SUP_ORDER, a) - rank(SUP_ORDER, b) || a.localeCompare(b)).map(k => `<option value="${k}">${esc(k.toUpperCase())}</option>`).join('');
+        const lt = $('lf-type'), ls = $('lf-sup');
+        if (lt) lt.innerHTML = ft.innerHTML;
+        if (ls) ls.innerHTML = fs.innerHTML;
     }
     function renderItems() {
         const rows = visibleItems();
@@ -1041,31 +1096,60 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         return { html: `<table style="border-collapse:collapse;">${html}</table>`, plain: plain.replace(/\n$/, ''), rowCount: sel.length };
     }
 
+    let logFilter = '', logType = '', logSup = '';
+    const suppliersOf = it => tagOf(it).filter(t => !TYPE_LABEL[t]);
+    function trucksFor(it, sel) {
+        const own = suppliersOf(it);
+        const names = own.length ? own : [...new Set(sel.flatMap(suppliersOf))];
+        const list = [];
+        names.forEach(s => (TRUCKS[s] || []).forEach(t => { if (!list.includes(t)) list.push(t); }));
+        return list;
+    }
     function renderIncoming() {
         const sel = ITEMS.filter(it => it.sel);
         $('inc-section').style.display = sel.length ? '' : 'none';
         $('log-date').value = log.date;
         $('log-shift').value = log.shift;
         $('inc-header').checked = inc.header;
-        $('inc-items').innerHTML = sel.map(it => {
+        const q = logFilter.trim().toUpperCase();
+        const shown = sel.filter(it => {
+            const tg = tagOf(it);
+            if (logType && !tg.includes(logType)) return false;
+            if (logSup && !tg.includes(logSup)) return false;
+            if (q) {
+                const n = it.name.toUpperCase();
+                if (!n.startsWith(q) && !(it.name + ' ' + tg.join(' ')).toUpperCase().includes(q)) return false;
+            }
+            return true;
+        });
+        const note = $('log-note');
+        if (note) note.textContent = (q || logType || logSup)
+            ? `${shown.length} of ${sel.length} shown — the copy still takes every ticked material`
+            : '';
+        $('inc-items').innerHTML = shown.length ? shown.map(it => {
             const unit = it.gsm ? 'KG' : 'PC';
             const opts = '<option value="">— choose trader —</option>' +
                 traders().map(t => `<option value="${esc(t)}" ${(!it.addingTrader && it.trader === t) ? 'selected' : ''}>${esc(t)}</option>`).join('') +
                 `<option value="__new" ${it.addingTrader ? 'selected' : ''}>＋ New trader…</option>`;
+            const tl = trucksFor(it, sel);
+            const dl = tl.length ? `<datalist id="truck-${it.id}">${tl.map(t => `<option value="${esc(t)}"></option>`).join('')}</datalist>` : '';
             return `
             <div class="qrow">
-                <div class="qn">${esc(it.name)} <span class="badge">${unit}</span></div>
+                <div class="qn">${esc(it.name)} <span class="badge">${unit}</span>
+                    <div class="tg">${esc(tagLine(it))}</div></div>
                 <div class="grid2">
                     <div><label class="lb">Quantity (${unit})</label>
                         <input type="number" step="any" inputmode="decimal" value="${esc(it.qty || '')}" oninput="PM.inc(${it.id}, 'qty', this.value)"></div>
                     <div><label class="lb">Truck</label>
-                        <input type="text" value="${esc(it.truck || '')}" placeholder="e.g. 6217" oninput="PM.inc(${it.id}, 'truck', this.value)"></div>
+                        <input type="text" ${dl ? `list="truck-${it.id}"` : ''} value="${esc(it.truck || '')}" placeholder="${tl.length ? 'pick or type' : 'e.g. 6217'}" oninput="PM.inc(${it.id}, 'truck', this.value)">
+                        ${dl}
+                        ${tl.length ? `<div class="tg">known: ${esc(tl.slice(0, 4).join(' · '))}</div>` : ''}</div>
                     <div class="full"><label class="lb">Trader = Manufacturer</label>
                         <select onchange="PM.trader(${it.id}, this.value)">${opts}</select>
                         ${it.addingTrader ? `<input type="text" style="margin-top:6px;" placeholder="New trader name" value="${esc(it.trader || '')}" oninput="PM.newTrader(${it.id}, this.value)" onchange="PM.saveTrader(${it.id})">` : ''}</div>
                 </div>
             </div>`;
-        }).join('');
+        }).join('') : '<div class="empty">Nothing in the log matches those filters.</div>';
     }
     function renderIncPreview() {
         const out = buildIncoming();
@@ -1259,6 +1343,12 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         },
         search(v) { itemFilter = v || ''; renderItems(); },
         filter(k, v) { if (k === 'type') typeFilter = v || ''; else supFilter = v || ''; renderItems(); },
+        logFilter(k, v) {
+            if (k === 'q') logFilter = v || '';
+            else if (k === 'type') logType = v || '';
+            else logSup = v || '';
+            renderIncoming();
+        },
         size(v) { sizePct = v; renderChips(); renderGen(); renderPreview(); },
         async cloudPull() {
             cloudStatus('⬇️ Pulling…');
