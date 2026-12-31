@@ -3,8 +3,8 @@
 <head>
 <script>
 /* the build tag, shown on screen so nobody has to guess which page they are on */
-window.APP_VERSION = 'ipm-v30';
-window.APP_BUILD = '31/12/2026 15:42';
+window.APP_VERSION = 'ipm-v31';
+window.APP_BUILD = '31/12/2026 15:57';
 </script>
 <script>
 /* a one-time setup link (#sync=...) stores the code for every app on this origin, so nothing is typed */
@@ -1690,6 +1690,13 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
         await xlWrite();
     }
     /* the weights always show TWO decimals: 59.94 - never 59.9412 */
+    /* a weight/quantity cell must not inherit "0.00" from the row above: rows written by older
+       builds carry that format, and inheriting it would keep showing 1000.00 forever. Whole
+       numbers get "0"; a real fraction still shows its decimals instead of being rounded off. */
+    function xlQtyFmt(nv) {
+        if (typeof nv === 'number' && isFinite(nv) && Math.floor(nv) !== nv) return '0.###';
+        return '0';
+    }
     function xl2dec(v) {
         const n = parseFloat(v);
         if (isNaN(n)) return v;
@@ -1831,8 +1838,9 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
                     const st = xlStyleAbove(wsIn, r, 1 + i, tmplIn.cols[1 + i]);
                     const v = row[i] === undefined ? '' : row[i];
                     if (i === 0) { const dd = xlDate(v); if (dd) { st.numFmt = 'dd/mm/yyyy'; cell.value = dd; } else cell.value = v === '' ? null : v; }
-                    else if (i === 4) {                     /* the quantity - a plain number, like his rows */
+                    else if (i === 4) {                     /* the quantity - a plain number, shown whole */
                         const nv = xlNum(v);
+                        st.numFmt = xlQtyFmt(nv);
                         cell.value = (nv === '' ? null : nv);
                     }
                     else if (i === 5) {                     /* the truck: "1675/9641" must stay as it is */
@@ -1860,8 +1868,9 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
                     const cell = wsGsm.getCell(r, 2 + i);
                     const st = xlStyleAbove(wsGsm, r, 2 + i, tmplG.cols[2 + i]);
                     const v = vals[i] === undefined ? '' : vals[i];
-                    if (i === qtyIdx) {                  /* the quantity: a plain number, no forced decimals */
+                    if (i === qtyIdx) {                  /* the quantity: a plain number, and a format that shows it whole */
                         const nv = xlNum(v);
+                        st.numFmt = xlQtyFmt(nv);
                         cell.value = (nv === '' ? null : nv);
                     } else if (i >= 5 && i <= 10) {      /* the six samples keep their decimals */
                         const nv = xlNum(v);
