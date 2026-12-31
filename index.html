@@ -2,6 +2,11 @@
 <html lang="en">
 <head>
 <script>
+/* the build tag, shown on screen so nobody has to guess which page they are on */
+window.APP_VERSION = 'ipm-v26';
+window.APP_BUILD = '31/12/2026 14:55';
+</script>
+<script>
 /* a one-time setup link (#sync=...) stores the code for every app on this origin, so nothing is typed */
 (function(){try{var m=(location.hash||'').match(/[#&]sync=([^&]+)/);if(!m)return;
 var v=decodeURIComponent(m[1]);if(v&&v.indexOf('=')>0){localStorage.setItem('instinct_sync_all',v);}
@@ -2331,16 +2336,48 @@ window.__installPrompt=null;window.addEventListener('beforeinstallprompt',functi
     if (!isIOS() && !isStandalone() && !installPrompt) showInstallBtn('⬇️ Install app');
 
     // ---------- Service worker (PWA · offline) ----------
-    if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-            navigator.serviceWorker.register('./sw.js').catch(() => {});
+    const VER_KEY = 'ipm-sw-reload';
+    function showBadge() {
+        const badge = $('ver-badge');
+        if (!badge) return;
+        badge.textContent = (window.APP_VERSION || '?') + ' · ' + (window.APP_BUILD || '');
+        badge.addEventListener('click', () => {
+            badge.textContent = 'checking…';
+            const done = () => location.reload();
+            if ('caches' in window) caches.keys().then(ks => Promise.all(ks.map(k => caches.delete(k)))).then(done, done);
+            else done();
         });
     }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', showBadge); else showBadge();
+    if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+            navigator.serviceWorker.register('./sw.js').then(reg => {
+                reg.update().catch(() => {});            /* look for a newer page on every open */
+                reg.addEventListener('updatefound', () => {
+                    const nw = reg.installing;
+                    if (!nw) return;
+                    nw.addEventListener('statechange', () => {
+                        if (nw.state === 'installed' && navigator.serviceWorker.controller) reloadOnce();
+                    });
+                });
+            }).catch(() => {});
+            navigator.serviceWorker.addEventListener('controllerchange', () => reloadOnce());
+        });
+    }
+    function reloadOnce() {
+        try {
+            if (sessionStorage.getItem(VER_KEY)) return;   /* never loop */
+            sessionStorage.setItem(VER_KEY, '1');
+        } catch (e) {}
+        location.reload();
+    }
+    try { sessionStorage.removeItem(VER_KEY); } catch (e) {}   /* a fresh load may reload once again */
     /* first open: quietly pull the shared register */
     setTimeout(() => { cloudPullNow().catch(() => {}); }, 1200);
 
     renderChips(); renderGen(); refresh();
 })();
 </script>
+<div id="ver-badge" title="Tap to force the latest version" style="position:fixed;right:8px;bottom:8px;z-index:9999;font:11px/1.25 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#fff;background:rgba(15,90,138,.78);padding:4px 9px;border-radius:11px;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.2)">build</div>
 </body>
 </html>
